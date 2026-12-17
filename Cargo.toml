@@ -8,8 +8,11 @@ anyhow = "1.0.105"
 bs58 = "0.5.1"
 chacha20poly1305 = "0.11.0"
 clap = { version = "4.6.10", features = ["derive", "env"] }
+dirs = "7.0.0"
 getrandom = "0.4.4"
 libp2p = { version = "0.57.1", features = ["tokio", "gossipsub", "mdns", "noise", "macros", "tcp", "yamux", "quic", "identify", "ping", "rendezvous", "relay", "dcutr"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 sha2 = "0.11.3"
 tokio = { version = "1.54.2", features = ["full"] }
 

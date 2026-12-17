@@ -1,0 +1,160 @@
+//! What survives between runs: identity, nickname and the list of rooms.
+
+use std::{
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result, bail};
+use libp2p::identity::Keypair;
+use serde::{Deserialize, Serialize};
+
+use crate::{identity, invite::Invite};
+
+/// The content of `profile.json`. `serde` writes the (de)serializer for us, like Jackson.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    pub nick: Option<String>,
+    pub rooms: Vec<SavedRoom>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedRoom {
+    /// Local name, only for us.
+    pub name: String,
+    /// The invite code: key and server. It is a secret.
+    pub invite: String,
+}
+
+impl SavedRoom {
+    pub fn invite(&self) -> Result<Invite> {
+        self.invite
+            .parse()
+            .map_err(|error| anyhow::anyhow!("room \"{}\": {error}", self.name))
+    }
+}
+
+impl Profile {
+    /// Adds a room. Joining the same room again only updates it.
+    /// Returns the name it was saved under.
+    pub fn add_room(&mut self, name: Option<String>, invite: &Invite) -> Result<String> {
+        let existing = self
+            .rooms
+            .iter()
+            .position(|room| room.invite().is_ok_and(|saved| saved.key == invite.key));
+        let name = name
+            .or_else(|| existing.map(|index| self.rooms[index].name.clone()))
+            .unwrap_or_else(|| invite.short_name());
+
+        let taken = self
+            .rooms
+            .iter()
+            .enumerate()
+            .any(|(index, room)| room.name == name && Some(index) != existing);
+        if taken {
+            bail!("you already have another room called \"{name}\": choose another --name");
+        }
+
+        let room = SavedRoom {
+            name: name.clone(),
+            invite: invite.to_string(),
+        };
+        match existing {
+            Some(index) => self.rooms[index] = room,
+            None => self.rooms.push(room),
+        }
+        Ok(name)
+    }
+
+    /// `false` if there is no room with that name.
+    pub fn remove_room(&mut self, name: &str) -> bool {
+        let before = self.rooms.len();
+        self.rooms.retain(|room| room.name != name);
+        self.rooms.len() < before
+    }
+}
+
+/// The folder holding one profile.
+pub struct Store {
+    folder: PathBuf,
+}
+
+impl Store {
+    /// Uses `folder`, or the user's data folder (`%APPDATA%\nodusvox` on Windows).
+    pub fn open(folder: Option<PathBuf>) -> Result<Self> {
+        let folder = match folder {
+            Some(folder) => folder,
+            None => dirs::data_dir()
+                .context("could not find the user data folder")?
+                .join("nodusvox"),
+        };
+        fs::create_dir_all(&folder)
+            .with_context(|| format!("could not create {}", folder.display()))?;
+        Ok(Self { folder })
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    pub fn identity(&self) -> Result<Keypair> {
+        identity::load_or_create(&self.folder.join("identity.key"))
+    }
+
+    pub fn load(&self) -> Result<Profile> {
+        let path = self.folder.join("profile.json");
+        match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .with_context(|| format!("invalid profile: {}", path.display())),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Profile::default()),
+            Err(error) => Err(error).with_context(|| format!("could not read {}", path.display())),
+        }
+    }
+
+    /// Writes to a temporary file and renames it, so a crash never leaves half a profile.
+    pub fn save(&self, profile: &Profile) -> Result<()> {
+        let temporary = self.folder.join("profile.json.tmp");
+        fs::write(&temporary, serde_json::to_vec_pretty(profile)?)?;
+        fs::rename(&temporary, self.folder.join("profile.json"))?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saves_and_loads_rooms_and_identity() {
+        let folder = std::env::temp_dir().join(format!("nodusvox-test-{}", std::process::id()));
+        let store = Store::open(Some(folder.clone())).unwrap();
+        assert!(store.load().unwrap().rooms.is_empty());
+
+        let invite = Invite::generate(None).unwrap();
+        let mut profile = Profile::default();
+        profile.add_room(Some("friends".into()), &invite).unwrap();
+        store.save(&profile).unwrap();
+        store.save(&profile).unwrap(); // overwriting must work too
+
+        assert_eq!(store.load().unwrap().rooms[0].invite().unwrap(), invite);
+        let first = store.identity().unwrap().public();
+        assert_eq!(store.identity().unwrap().public(), first);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn same_key_updates_and_names_do_not_repeat() {
+        let mut profile = Profile::default();
+        let invite = Invite::generate(None).unwrap();
+        profile.add_room(Some("friends".into()), &invite).unwrap();
+
+        assert_eq!(profile.add_room(None, &invite).unwrap(), "friends");
+        assert_eq!(profile.rooms.len(), 1);
+        let other = Invite::generate(None).unwrap();
+        assert!(profile.add_room(Some("friends".into()), &other).is_err());
+        assert!(profile.remove_room("friends"));
+        assert!(!profile.remove_room("friends"));
+    }
+}

@@ -7,20 +7,31 @@ So far: **P2P text chat** over the local network or by direct address.
 
 Requires [Rust](https://rustup.rs) (and, on Windows, the Visual Studio C++ build tools).
 
-Create a room. It prints an invite code to send to your friends:
+Create a room. It is saved, and an invite code to send to your friends is printed:
 
 ```powershell
-cargo run -- create --server <server address>
+cargo run -- create friends --server <server address>
 ```
 
-Everyone, including you, joins with that code:
+A friend joins with that code, only the first time:
 
 ```powershell
-cargo run -- join <invite> --nick Ana
+cargo run -- join <invite> --name friends
 ```
+
+From then on, just open the app: it joins all your saved rooms.
+
+```powershell
+cargo run
+```
+
+In the chat, `/room <name>` chooses where you type and `/rooms` lists them. `cargo run -- rooms`
+shows the invite codes again, and `cargo run -- leave <name>` removes a room.
 
 Only people with the code can read the chat: messages are encrypted with the room key, which the
-server never sees. Type a line and press Enter to send. `Ctrl+C` quits.
+server never sees.
+
+Your identity, nickname and rooms are saved in `%APPDATA%\nodusvox`. Keep it private.
 
 ### The server
 
@@ -34,7 +45,7 @@ In Git Bash, addresses starting with `/` are rewritten as file paths: prefix suc
 
 ### Testing on a single PC
 
-Give each extra instance its own port with `--port 4002`. `--relay-first` starts through the server
+Each extra instance needs its own profile and port: `--profile ../ana --port 4002`. `--relay-first` starts through the server
 and `--no-hole-punch` stays there.
 
 Windows Firewall may ask for permission on the first run: allow it on private networks.

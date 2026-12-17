@@ -29,6 +29,12 @@ impl Invite {
         let hash = Sha256::digest(self.key);
         format!("nodusvox/room/{}", bs58::encode(hash).into_string())
     }
+
+    /// Default local name of a room, when the user does not choose one.
+    pub fn short_name(&self) -> String {
+        let topic = self.topic();
+        format!("room-{}", &topic[topic.len() - 6..])
+    }
 }
 
 /// `Display` is Rust's `toString()`: here it produces the invite code.

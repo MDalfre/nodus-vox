@@ -90,8 +90,8 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
   - [ ] 2.4 AutoNAT (postponed: needed only to choose media forwarders)
 - [ ] 3. Rooms via invite code, saved room list, known-peer cache and Kademlia DHT as plan B
   - [x] 3.1 Secret key, invite code, encrypted messages and nicknames
-  - [ ] 3.2 Saved room list (and persisted identity and nickname) ← **next**
-  - [ ] 3.3 Known-peer cache
+  - [x] 3.2 Saved room list, persisted identity and nickname, several rooms at once
+  - [ ] 3.3 Known-peer cache ← **next**
   - [ ] 3.4 Kademlia DHT
 - [ ] 4. Voice between 2 people (cpal + opus + jitter buffer)
 - [ ] 5. Mesh voice with the whole group
@@ -104,13 +104,15 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 - `src/client.rs`: chat loop (`tokio::select!`: keyboard, swarm events, rendezvous timer).
 - `src/invite.rs`: invite code (key + server) and room topic (`nodusvox/room/<sha256 of the key>`).
 - `src/message.rs`: messages (hello or text, with the sender's nickname), XChaCha20-Poly1305.
+- `src/store.rs`: profile folder (`%APPDATA%\nodusvox`, or `--profile` / `NODUSVOX_HOME`) with
+  `identity.key` and `profile.json` (nick, rooms with their invite codes: secrets).
 - `src/behaviour.rs`: `ClientBehaviour` struct.
 - `src/network.rs`: protocol configuration and swarm setup.
 - The content published on gossipsub is `24-byte random nonce + encrypted message`. The message id
   is the hash of that content; the random nonce keeps two identical "hi" from being dropped. The
   server and relay only ever see the topic hash and ciphertext.
 - Nicknames are self-declared and travel inside each encrypted message; shown as `nick (short id)`.
-- Clients get a fresh identity on every run (persist the key when rooms are implemented).
+- One identity per profile: two instances on the same PC need different `--profile` and `--port`.
 - Rendezvous registrations last 60 s and are renewed every 15 s. A client that just closed may
   still be listed for up to 60 s.
 - Server relay limits: 1 h and 1 MiB per circuit (the libp2p default is 2 min / 128 KiB). Small on
@@ -132,12 +134,19 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 ```powershell
-cargo run -- create [--server <multiaddr>]
+cargo run -- create <name> [--server <multiaddr>]
 ```
 
 ```powershell
-cargo run -- join <invite> [--nick <name>] [--friend <multiaddr>] [--no-mdns] [--relay-first] [--no-hole-punch]
+cargo run -- join <invite> [--name <name>] [--nick <nick>]
 ```
+
+```powershell
+cargo run
+```
+
+Also: `rooms`, `leave <name>`; flags `--profile`, `--friend`, `--no-mdns`, `--relay-first`,
+`--no-hole-punch`, `--port`.
 
 ```powershell
 cargo test

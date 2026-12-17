@@ -23,9 +23,12 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 type BuildError = Box<dyn std::error::Error + Send + Sync>;
 
-pub fn build_client_swarm(use_mdns: bool, hole_punch: bool) -> Result<Swarm<ClientBehaviour>> {
-    // Clients get a fresh identity on every run.
-    let swarm = SwarmBuilder::with_new_identity()
+pub fn build_client_swarm(
+    keypair: Keypair,
+    use_mdns: bool,
+    hole_punch: bool,
+) -> Result<Swarm<ClientBehaviour>> {
+    let swarm = SwarmBuilder::with_existing_identity(keypair)
         .with_tokio()
         // TCP needs encryption (noise) and multiplexing (yamux) on top.
         .with_tcp(
