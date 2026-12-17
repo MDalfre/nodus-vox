@@ -11,7 +11,7 @@ use libp2p::{
     core::transport::ListenerId,
     dcutr,
     futures::StreamExt,
-    gossipsub, identify, mdns,
+    gossipsub, identify, kad, mdns,
     multiaddr::Protocol,
     ping, relay, rendezvous,
     swarm::{ConnectionId, SwarmEvent, dial_opts::DialOpts},
@@ -158,6 +158,7 @@ pub async fn run(options: Options, store: Store, mut profile: Profile) -> Result
                 client.drop_redundant_relays();
                 client.dial_known_peers();
                 client.refresh_rendezvous();
+                client.search_dht();
             }
         }
     }
@@ -390,6 +391,34 @@ impl Client {
         }
     }
 
+    /// Plan B to find a room without the server: announce ourselves on the DHT and ask the
+    /// friends we are connected to who else is there.
+    fn search_dht(&mut self) {
+        if self.relay_first {
+            return;
+        }
+        let kad = &mut self.swarm.behaviour_mut().kad;
+        for room in &self.rooms {
+            let key = kad::RecordKey::new(&room.topic.to_string());
+            // Fails only when the local store is full, far beyond a handful of rooms.
+            let _ = kad.start_providing(key.clone());
+            kad.get_providers(key);
+        }
+    }
+
+    /// The DHT found people in one of our rooms: connect to the ones we do not have yet.
+    fn dial_providers(&mut self, providers: impl IntoIterator<Item = PeerId>) {
+        for peer in providers {
+            if peer == *self.swarm.local_peer_id() || self.swarm.is_connected(&peer) {
+                continue;
+            }
+            // No addresses here: the `kad` behaviour supplies the ones it learned.
+            if self.swarm.dial(DialOpts::peer_id(peer).build()).is_ok() {
+                println!("DHT: found {}", short_id(&peer));
+            }
+        }
+    }
+
     fn is_known(&self, peer: &PeerId) -> bool {
         let id = peer.to_base58();
         self.profile.peers.iter().any(|known| known.id == id)
@@ -587,10 +616,19 @@ impl Client {
             }
             // A friend tells us the addresses it listens on.
             ClientBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. }) => {
+                // Only peers that speak our DHT go into its routing table.
+                let speaks_dht = info.protocols.contains(&network::DHT_PROTOCOL);
                 for address in info.listen_addrs {
+                    if speaks_dht && !is_loopback(&address) {
+                        let kad = &mut self.swarm.behaviour_mut().kad;
+                        kad.add_address(&peer_id, address.clone());
+                    }
                     self.add_address(peer_id, address);
                 }
                 self.remember(peer_id);
+                if speaks_dht {
+                    self.search_dht();
+                }
             }
             // Register again right away, now including the relay address.
             ClientBehaviourEvent::Relay(relay::client::Event::ReservationReqAccepted {
@@ -610,6 +648,14 @@ impl Client {
                     short_id(&remote_peer_id)
                 ),
             },
+            ClientBehaviourEvent::Kad(kad::Event::OutboundQueryProgressed {
+                result:
+                    kad::QueryResult::GetProviders(Ok(kad::GetProvidersOk::FoundProviders {
+                        providers,
+                        ..
+                    })),
+                ..
+            }) => self.dial_providers(providers),
             ClientBehaviourEvent::Rendezvous(event) => self.handle_rendezvous_event(event),
             // Someone arrived: introduce ourselves.
             ClientBehaviourEvent::Gossipsub(gossipsub::Event::Subscribed { topic, .. }) => {

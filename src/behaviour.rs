@@ -5,7 +5,7 @@
 #![allow(unreachable_code)]
 
 use libp2p::{
-    dcutr, gossipsub, identify, mdns, ping, relay, rendezvous,
+    dcutr, gossipsub, identify, kad, mdns, ping, relay, rendezvous,
     swarm::{NetworkBehaviour, behaviour::toggle::Toggle},
 };
 
@@ -21,6 +21,8 @@ pub struct ClientBehaviour {
     pub relay: relay::client::Behaviour,
     /// Hole punching: turns a relayed connection into a direct one.
     pub dcutr: Toggle<dcutr::Behaviour>,
+    /// Distributed hash table shared by NodusVox clients: "who is in this room?"
+    pub kad: kad::Behaviour<kad::store::MemoryStore>,
     pub identify: identify::Behaviour,
     pub ping: ping::Behaviour,
 }

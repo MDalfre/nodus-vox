@@ -8,8 +8,8 @@ use std::{
 
 use anyhow::Result;
 use libp2p::{
-    Swarm, SwarmBuilder, dcutr, gossipsub, identify, identity::Keypair, mdns, noise, ping, relay,
-    rendezvous, swarm::NetworkBehaviour, tcp, yamux,
+    StreamProtocol, Swarm, SwarmBuilder, dcutr, gossipsub, identify, identity::Keypair, kad, mdns,
+    noise, ping, relay, rendezvous, swarm::NetworkBehaviour, tcp, yamux,
 };
 
 use crate::behaviour::ClientBehaviour;
@@ -19,6 +19,8 @@ const PROTOCOL_VERSION: &str = "/nodusvox/0.1.0";
 /// How long a rendezvous registration lasts without being renewed, in seconds. Short, so that
 /// closed clients disappear quickly (the protocol default minimum is 2 hours).
 pub const REGISTRATION_TTL: u64 = 60;
+/// Our own DHT protocol name: we do not join the public IPFS network.
+pub const DHT_PROTOCOL: StreamProtocol = StreamProtocol::new("/nodusvox/kad/1.0.0");
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 type BuildError = Box<dyn std::error::Error + Send + Sync>;
@@ -82,7 +84,17 @@ fn client_behaviour(
         None
     };
 
+    let peer_id = keypair.public().to_peer_id();
+    let mut kad = kad::Behaviour::with_config(
+        peer_id,
+        kad::store::MemoryStore::new(peer_id),
+        kad::Config::new(DHT_PROTOCOL),
+    );
+    // Answer queries from others, even behind a router: the network is only our friends.
+    kad.set_mode(Some(kad::Mode::Server));
+
     Ok(ClientBehaviour {
+        kad,
         gossipsub,
         mdns: mdns.into(),
         rendezvous: rendezvous::client::Behaviour::new(keypair.clone()),

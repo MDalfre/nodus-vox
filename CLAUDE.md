@@ -88,15 +88,18 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
         clients behind two different routers)
         Server deployed on AWS (see `../nodus-vox-server/CLAUDE.md`); relay over the internet works.
   - [ ] 2.4 AutoNAT (postponed: needed only to choose media forwarders)
-- [ ] 3. Rooms via invite code, saved room list, known-peer cache and Kademlia DHT as plan B
+- [x] 3. Rooms via invite code, saved room list, known-peer cache and Kademlia DHT as plan B
   - [x] 3.1 Secret key, invite code, encrypted messages and nicknames
   - [x] 3.2 Saved room list, persisted identity and nickname, several rooms at once
   - [x] 3.3 Known-peer cache: reconnects to friends without any server
-  - [ ] 3.4 Kademlia DHT
+  - [x] 3.4 Private Kademlia DHT (`/nodusvox/kad/1.0.0`), not the public IPFS one: joining that would
+        publish the users' IPs to strangers
+- [ ] 3.5 Split the network core from the terminal (commands in, events out), then a simple Tauri UI
+      (moved ahead of voice to have something to show friends) ← **next**
 - [ ] 4. Voice between 2 people (cpal + opus + jitter buffer)
 - [ ] 5. Mesh voice with the whole group
 - [ ] 6. Screen sharing: capture + single encode (NVENC) + forwarding tree + simulcast
-- [ ] 7. Tauri interface
+- [ ] 7. Tauri interface: polish, installer and clickable `nodusvox://` links
 
 ## Code status
 
@@ -106,6 +109,8 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 - `src/message.rs`: messages (hello or text, with the sender's nickname), XChaCha20-Poly1305.
 - `src/store.rs`: profile folder (`%APPDATA%\nodusvox`, or `--profile` / `NODUSVOX_HOME`) with
   `identity.key` and `profile.json` (nick, rooms with their invite codes: secrets).
+- Finding friends, in order of independence: mDNS (LAN), cached addresses, private DHT (needs one
+  connected friend), rendezvous server.
 - `src/behaviour.rs`: `ClientBehaviour` struct.
 - `src/network.rs`: protocol configuration and swarm setup.
 - The content published on gossipsub is `24-byte random nonce + encrypted message`. The message id
@@ -158,3 +163,10 @@ cargo run
 ```
 
 Default port is 4001; change it with the `PORT` environment variable.
+
+## First UI (requested by the developer)
+
+The user just runs the client and a window asks for the basics: server (IP), room and nickname. A
+plain room name would lose the room secret, so the room field should take an invite code, with a
+"create room" button. A server given only by IP can be dialed without its PeerId (messages are
+end-to-end encrypted anyway).
