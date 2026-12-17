@@ -23,6 +23,22 @@ To run two instances on the same PC, use another port for the second one:
 $env:PORT="4002"; cargo run -- friends
 ```
 
+### Through a rendezvous server
+
+Start the server (it prints addresses ending in `/p2p/<PeerId>`; the PeerId is kept in `server.key`):
+
+```powershell
+cargo run -- --server-mode
+```
+
+Then point each client at it:
+
+```powershell
+$env:PORT="4002"; cargo run -- friends --server /ip4/127.0.0.1/udp/4001/quic-v1/p2p/<PeerId>
+```
+
+For now this only introduces peers that can already reach each other; it does not cross NATs yet.
+
 Type a line and press Enter to send. `Ctrl+C` quits.
 
 Windows Firewall may ask for permission on the first run: allow it on private networks.

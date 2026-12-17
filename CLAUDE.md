@@ -78,7 +78,11 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 
 - [x] 1. P2P text chat (LAN + direct address)
 - [ ] 2. Server mode (relay + rendezvous + identify) + hole punching (AutoNAT + DCUtR), to connect
-      over the internet without opening router ports ← **next**
+      over the internet without opening router ports ← **in progress**
+  - [x] 2.1 Server mode + rendezvous (clients find each other through the server)
+  - [ ] 2.2 Circuit relay v2 ← **next**
+  - [ ] 2.3 Hole punching with DCUtR
+  - [ ] 2.4 AutoNAT (detect whether we are reachable from outside)
 - [ ] 3. Rooms via invite link (secret key → topic), locally saved room list, known-peer cache and
       Kademlia DHT as plan B
 - [ ] 4. Voice between 2 people (cpal + opus + jitter buffer)
@@ -88,13 +92,18 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 
 ## Code status
 
-- `src/main.rs`: arguments, `tokio::select!` loop (keyboard + swarm events).
-- `src/behaviour.rs`: `NodeBehaviour` struct (gossipsub, mdns, identify, ping).
+- `src/main.rs`: command line (`clap`) and dispatch to client or server mode.
+- `src/client.rs`: chat loop (`tokio::select!`: keyboard, swarm events, rendezvous timer).
+- `src/server.rs`: rendezvous server loop.
+- `src/behaviour.rs`: `ClientBehaviour` and `ServerBehaviour` structs.
 - `src/network.rs`: protocol configuration and swarm setup.
+- `src/identity.rs`: saves the server key (`server.key`, ignored by git) so its PeerId is stable.
 - The content published on gossipsub is `8-byte timestamp in nanoseconds + UTF-8 text`. The message
   id is the hash of that content; the timestamp keeps two identical "hi" from being dropped as
   duplicates. All peers must use the same format.
-- Fresh identity on every run (persist the key when rooms are implemented).
+- Clients get a fresh identity on every run (persist the key when rooms are implemented).
+- Rendezvous registrations last 60 s and are renewed every 15 s. A client that just closed may
+  still be listed for up to 60 s.
 
 ## Commands
 
@@ -107,7 +116,11 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 ```powershell
-cargo run -- <room> [friend-multiaddr]
+cargo run -- <room> [friend-multiaddr] [--server <multiaddr>] [--no-mdns]
+```
+
+```powershell
+cargo run -- --server-mode
 ```
 
 Default port is 4001; change it with the `PORT` environment variable.

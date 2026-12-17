@@ -1,17 +1,30 @@
-//! The protocol struct lives alone in this module only because of the `allow` below.
+//! The protocol structs live alone in this module only because of the `allow` below.
 
 // The `NetworkBehaviour` macro generates a call that never runs for mDNS (its handler has an
 // `Infallible` event, Kotlin's `Nothing`). The warning comes from generated code, not from ours.
 #![allow(unreachable_code)]
 
-use libp2p::{gossipsub, identify, mdns, ping, swarm::NetworkBehaviour};
+use libp2p::{
+    gossipsub, identify, mdns, ping, rendezvous,
+    swarm::{NetworkBehaviour, behaviour::toggle::Toggle},
+};
 
-/// The protocols our node speaks. The macro also generates the `NodeBehaviourEvent` enum, with one
-/// variant per field.
+/// The protocols a chat client speaks. The macro also generates the `ClientBehaviourEvent` enum,
+/// with one variant per field.
 #[derive(NetworkBehaviour)]
-pub struct NodeBehaviour {
+pub struct ClientBehaviour {
     pub gossipsub: gossipsub::Behaviour,
-    pub mdns: mdns::tokio::Behaviour,
+    /// `Toggle` is an optional protocol: it does nothing when built from `None`.
+    pub mdns: Toggle<mdns::tokio::Behaviour>,
+    pub rendezvous: rendezvous::client::Behaviour,
+    pub identify: identify::Behaviour,
+    pub ping: ping::Behaviour,
+}
+
+/// The server does not chat: it only helps clients find each other.
+#[derive(NetworkBehaviour)]
+pub struct ServerBehaviour {
+    pub rendezvous: rendezvous::server::Behaviour,
     pub identify: identify::Behaviour,
     pub ping: ping::Behaviour,
 }
