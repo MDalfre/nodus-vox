@@ -22,7 +22,7 @@ use crate::{
     behaviour::{ClientBehaviour, ClientBehaviourEvent},
     message::{Content, MAX_NICK_CHARS, Message, RoomCipher, valid_nick},
     network, short_id,
-    store::{Profile, SavedRoom, Store},
+    store::{KnownPeer, Profile, SavedRoom, Store},
 };
 
 const SLOW_PING: Duration = Duration::from_millis(150);
@@ -109,9 +109,13 @@ struct Client {
     relay_first: bool,
     /// Open connections, to know when a relayed one is no longer needed.
     links: HashMap<ConnectionId, Link>,
+    /// Direct addresses of the peers we are connected to, to be remembered if they are friends.
+    addresses: HashMap<PeerId, Vec<Multiaddr>>,
+    store: Store,
+    profile: Profile,
 }
 
-pub async fn run(options: Options, store: &Store, mut profile: Profile) -> Result<()> {
+pub async fn run(options: Options, store: Store, mut profile: Profile) -> Result<()> {
     let mut keyboard = BufReader::new(tokio::io::stdin()).lines();
     // Asked before going online, so that nobody sees us without a name.
     let nick = match options.nick.as_deref().or(profile.nick.as_deref()) {
@@ -124,7 +128,7 @@ pub async fn run(options: Options, store: &Store, mut profile: Profile) -> Resul
         store.save(&profile)?;
     }
 
-    let mut client = Client::new(&options, store, &profile, nick)?;
+    let mut client = Client::new(&options, store, profile, nick)?;
     println!("My PeerId: {}", client.swarm.local_peer_id());
 
     if let Some(address) = options.friend {
@@ -152,6 +156,7 @@ pub async fn run(options: Options, store: &Store, mut profile: Profile) -> Resul
             event = client.swarm.select_next_some() => client.handle_event(event),
             _ = timer.tick() => {
                 client.drop_redundant_relays();
+                client.dial_known_peers();
                 client.refresh_rendezvous();
             }
         }
@@ -172,7 +177,7 @@ async fn ask_nick(keyboard: &mut Lines<BufReader<Stdin>>) -> Result<String> {
 }
 
 impl Client {
-    fn new(options: &Options, store: &Store, profile: &Profile, nick: String) -> Result<Self> {
+    fn new(options: &Options, store: Store, profile: Profile, nick: String) -> Result<Self> {
         let mut servers: Vec<Server> = Vec::new();
         let mut rooms = Vec::new();
 
@@ -227,6 +232,9 @@ impl Client {
             nick,
             relay_first: options.relay_first,
             links: HashMap::new(),
+            addresses: HashMap::new(),
+            store,
+            profile,
         })
     }
 
@@ -309,6 +317,82 @@ impl Client {
         if let Content::Text(text) = message.content {
             println!("{label}[{}] {text}", room.name_of(&author));
         }
+        self.remember(author);
+    }
+
+    /// Keeps a connection address that works from our side.
+    fn add_address(&mut self, peer: PeerId, address: Multiaddr) {
+        let mut address = address;
+        // Stored without the trailing /p2p/<id>: the id is kept next to it.
+        if matches!(address.iter().last(), Some(Protocol::P2p(_))) {
+            address.pop();
+        }
+        if is_relayed(&address) || is_loopback(&address) {
+            return;
+        }
+        let known = self.addresses.entry(peer).or_default();
+        if !known.contains(&address) {
+            known.push(address);
+        }
+    }
+
+    /// Saves where a friend (someone who spoke in one of our rooms) can be found.
+    fn remember(&mut self, peer: PeerId) {
+        let rooms: Vec<String> = self
+            .rooms
+            .iter()
+            .filter(|room| room.nicks.contains_key(&peer))
+            .map(|room| room.topic.to_string())
+            .collect();
+        let Some(addresses) = self.addresses.get(&peer) else {
+            return;
+        };
+        if rooms.is_empty() || addresses.is_empty() {
+            return;
+        }
+        let known = KnownPeer {
+            id: peer.to_base58(),
+            addresses: addresses.iter().map(ToString::to_string).collect(),
+            rooms,
+        };
+        if self.profile.remember_peer(known)
+            && let Err(error) = self.store.save(&self.profile)
+        {
+            println!("Could not save the profile: {error}");
+        }
+    }
+
+    /// Tries the friends we saw before, without asking any server.
+    fn dial_known_peers(&mut self) {
+        // `--relay-first` is a test of the server path: skip the shortcut.
+        if self.relay_first {
+            return;
+        }
+        for known in &self.profile.peers {
+            let shares_a_room = self
+                .rooms
+                .iter()
+                .any(|room| known.rooms.contains(&room.topic.to_string()));
+            let Ok(id) = known.id.parse::<PeerId>() else {
+                continue;
+            };
+            if !shares_a_room || self.swarm.is_connected(&id) {
+                continue;
+            }
+            let addresses = known
+                .addresses
+                .iter()
+                .filter_map(|address| address.parse().ok())
+                .collect();
+            let dial = DialOpts::peer_id(id).addresses(addresses).build();
+            // Only fails if already dialing; a friend who is offline fails later, silently.
+            let _ = self.swarm.dial(dial);
+        }
+    }
+
+    fn is_known(&self, peer: &PeerId) -> bool {
+        let id = peer.to_base58();
+        self.profile.peers.iter().any(|known| known.id == id)
     }
 
     /// For each room: connects to its server if needed; otherwise renews our registration and
@@ -422,6 +506,10 @@ impl Client {
                     short_id(&peer_id),
                     endpoint.get_remote_address()
                 );
+                // An address we dialed successfully is worth remembering.
+                if endpoint.is_dialer() {
+                    self.add_address(peer_id, endpoint.get_remote_address().clone());
+                }
                 let link = Link {
                     peer: peer_id,
                     relayed: endpoint.is_relayed(),
@@ -453,8 +541,11 @@ impl Client {
                 }
             }
             SwarmEvent::OutgoingConnectionError { peer_id, error, .. } => {
-                let who = peer_id.map_or_else(|| "?".to_string(), |p| short_id(&p));
-                println!("Failed to connect to {who}: {error}");
+                // Remembered friends are often just offline: not worth a line every 15 s.
+                if !peer_id.is_some_and(|peer| self.is_known(&peer)) {
+                    let who = peer_id.map_or_else(|| "?".to_string(), |p| short_id(&p));
+                    println!("Failed to connect to {who}: {error}");
+                }
             }
             SwarmEvent::IncomingConnectionError { error, .. } => {
                 println!("Incoming connection failed: {error}");
@@ -493,6 +584,13 @@ impl Client {
                 }
                 self.reserve_relay_slots();
                 self.refresh_rendezvous();
+            }
+            // A friend tells us the addresses it listens on.
+            ClientBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. }) => {
+                for address in info.listen_addrs {
+                    self.add_address(peer_id, address);
+                }
+                self.remember(peer_id);
             }
             // Register again right away, now including the relay address.
             ClientBehaviourEvent::Relay(relay::client::Event::ReservationReqAccepted {

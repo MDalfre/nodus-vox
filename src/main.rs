@@ -174,7 +174,7 @@ async fn main() -> Result<()> {
         hole_punch: !chat.no_hole_punch,
         port: chat.port,
     };
-    client::run(options, &store, profile).await
+    client::run(options, store, profile).await
 }
 
 /// The last 6 characters of the PeerId, to tell who is who on screen.

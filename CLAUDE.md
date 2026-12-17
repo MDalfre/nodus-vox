@@ -91,7 +91,7 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 - [ ] 3. Rooms via invite code, saved room list, known-peer cache and Kademlia DHT as plan B
   - [x] 3.1 Secret key, invite code, encrypted messages and nicknames
   - [x] 3.2 Saved room list, persisted identity and nickname, several rooms at once
-  - [ ] 3.3 Known-peer cache ← **next**
+  - [x] 3.3 Known-peer cache: reconnects to friends without any server
   - [ ] 3.4 Kademlia DHT
 - [ ] 4. Voice between 2 people (cpal + opus + jitter buffer)
 - [ ] 5. Mesh voice with the whole group

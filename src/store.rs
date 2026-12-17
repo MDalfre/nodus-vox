@@ -12,12 +12,26 @@ use serde::{Deserialize, Serialize};
 
 use crate::{identity, invite::Invite};
 
+/// How many friends we remember, most recently seen first.
+const MAX_KNOWN_PEERS: usize = 32;
+const MAX_ADDRESSES: usize = 8;
+
 /// The content of `profile.json`. `serde` writes the (de)serializer for us, like Jackson.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
     pub nick: Option<String>,
     pub rooms: Vec<SavedRoom>,
+    pub peers: Vec<KnownPeer>,
+}
+
+/// A friend we have seen, and where.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KnownPeer {
+    pub id: String,
+    pub addresses: Vec<String>,
+    /// Topics of the rooms we met in. We only dial friends of rooms we are still in.
+    pub rooms: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +80,18 @@ impl Profile {
             None => self.rooms.push(room),
         }
         Ok(name)
+    }
+
+    /// Puts the friend at the front of the list. `false` if nothing changed.
+    pub fn remember_peer(&mut self, mut peer: KnownPeer) -> bool {
+        peer.addresses.truncate(MAX_ADDRESSES);
+        if self.peers.first() == Some(&peer) {
+            return false;
+        }
+        self.peers.retain(|known| known.id != peer.id);
+        self.peers.insert(0, peer);
+        self.peers.truncate(MAX_KNOWN_PEERS);
+        true
     }
 
     /// `false` if there is no room with that name.
@@ -142,6 +168,22 @@ mod tests {
         let first = store.identity().unwrap().public();
         assert_eq!(store.identity().unwrap().public(), first);
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn known_peers_are_unique_and_most_recent_first() {
+        let peer = |id: &str| KnownPeer {
+            id: id.into(),
+            addresses: vec!["/ip4/10.0.0.2/udp/4001/quic-v1".into()],
+            rooms: vec!["room".into()],
+        };
+        let mut profile = Profile::default();
+        assert!(profile.remember_peer(peer("a")));
+        assert!(profile.remember_peer(peer("b")));
+        assert!(!profile.remember_peer(peer("b")));
+        assert!(profile.remember_peer(peer("a")));
+        let ids: Vec<&str> = profile.peers.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b"]);
     }
 
     #[test]
