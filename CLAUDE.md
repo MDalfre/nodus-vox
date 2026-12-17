@@ -46,9 +46,10 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 
 - A room is a random 32-byte secret key. Its hash is the meeting topic (on rendezvous or the
   Kademlia DHT), and the key can also encrypt the room content.
-- Invite link = the encoded key (e.g. `nodusvox://room/<key>`). Sent once to each friend; the app
-  keeps the rooms in a local list and joins them automatically on startup, like Discord's server
-  list. Nobody "hosts" the room.
+- Invite code = `nv1` + base58(key + optional server multiaddr). A plain code, not a URL: a
+  `nodusvox://` link only makes sense once an installer registers the scheme (Tauri). Sent once to
+  each friend; the app keeps the rooms in a local list and joins them automatically on startup, like
+  Discord's server list. Nobody "hosts" the room.
 - Room state (name, members, nicknames, text history): each member keeps a local copy and syncs with
   whoever is online. Start with "last write wins" by timestamp; CRDT later if needed.
 - Removing someone = generate a new key and redistribute it to the remaining members.
@@ -84,11 +85,14 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
   - [x] 2.1 Server + rendezvous (clients find each other through the server)
   - [x] 2.2 Circuit relay v2 (fallback through the server)
   - [ ] 2.3 Hole punching with DCUtR: implemented, **pending a test between two real networks** (needs
-        clients behind two different routers) ← **next**
+        clients behind two different routers)
         Server deployed on AWS (see `../nodus-vox-server/CLAUDE.md`); relay over the internet works.
   - [ ] 2.4 AutoNAT (postponed: needed only to choose media forwarders)
-- [ ] 3. Rooms via invite link (secret key → topic), locally saved room list, known-peer cache and
-      Kademlia DHT as plan B
+- [ ] 3. Rooms via invite code, saved room list, known-peer cache and Kademlia DHT as plan B
+  - [x] 3.1 Secret key, invite code, encrypted messages and nicknames
+  - [ ] 3.2 Saved room list (and persisted identity and nickname) ← **next**
+  - [ ] 3.3 Known-peer cache
+  - [ ] 3.4 Kademlia DHT
 - [ ] 4. Voice between 2 people (cpal + opus + jitter buffer)
 - [ ] 5. Mesh voice with the whole group
 - [ ] 6. Screen sharing: capture + single encode (NVENC) + forwarding tree + simulcast
@@ -98,11 +102,14 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 
 - `src/main.rs`: command line (`clap`).
 - `src/client.rs`: chat loop (`tokio::select!`: keyboard, swarm events, rendezvous timer).
+- `src/invite.rs`: invite code (key + server) and room topic (`nodusvox/room/<sha256 of the key>`).
+- `src/message.rs`: messages (hello or text, with the sender's nickname), XChaCha20-Poly1305.
 - `src/behaviour.rs`: `ClientBehaviour` struct.
 - `src/network.rs`: protocol configuration and swarm setup.
-- The content published on gossipsub is `8-byte timestamp in nanoseconds + UTF-8 text`. The message
-  id is the hash of that content; the timestamp keeps two identical "hi" from being dropped as
-  duplicates. All peers must use the same format.
+- The content published on gossipsub is `24-byte random nonce + encrypted message`. The message id
+  is the hash of that content; the random nonce keeps two identical "hi" from being dropped. The
+  server and relay only ever see the topic hash and ciphertext.
+- Nicknames are self-declared and travel inside each encrypted message; shown as `nick (short id)`.
 - Clients get a fresh identity on every run (persist the key when rooms are implemented).
 - Rendezvous registrations last 60 s and are renewed every 15 s. A client that just closed may
   still be listed for up to 60 s.
@@ -125,7 +132,15 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 ```powershell
-cargo run -- <room> [friend-multiaddr] [--server <multiaddr>] [--no-mdns] [--relay-first] [--no-hole-punch]
+cargo run -- create [--server <multiaddr>]
+```
+
+```powershell
+cargo run -- join <invite> [--nick <name>] [--friend <multiaddr>] [--no-mdns] [--relay-first] [--no-hole-punch]
+```
+
+```powershell
+cargo test
 ```
 
 ```powershell

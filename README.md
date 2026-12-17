@@ -7,51 +7,34 @@ So far: **P2P text chat** over the local network or by direct address.
 
 Requires [Rust](https://rustup.rs) (and, on Windows, the Visual Studio C++ build tools).
 
-```powershell
-cargo run -- friends
-```
-
-Peers on the same local network find each other automatically (mDNS). To connect by direct address:
+Create a room. It prints an invite code to send to your friends:
 
 ```powershell
-cargo run -- friends /ip4/192.168.0.10/udp/4001/quic-v1
+cargo run -- create --server <server address>
 ```
 
-To run two instances on the same PC, use another port for the second one:
+Everyone, including you, joins with that code:
 
 ```powershell
-$env:PORT="4002"; cargo run -- friends
+cargo run -- join <invite> --nick Ana
 ```
 
-### Through a rendezvous server
+Only people with the code can read the chat: messages are encrypted with the room key, which the
+server never sees. Type a line and press Enter to send. `Ctrl+C` quits.
 
-Start the server, from the separate `nodus-vox-server` project (it prints addresses ending in
-`/p2p/<PeerId>`):
+### The server
 
-```powershell
-cargo run
-```
+`--server` points to a [nodus-vox-server](../nodus-vox-server), an address ending in
+`/p2p/<PeerId>`. It introduces the peers to each other; when two of them cannot connect directly, it
+relays the (still encrypted) chat while they try to punch a hole through their routers. Without a
+server, peers on the same local network still find each other (mDNS).
 
-Then point each client at it:
+In Git Bash, addresses starting with `/` are rewritten as file paths: prefix such commands with
+`MSYS_NO_PATHCONV=1`. Joining with a code does not need it.
 
-```powershell
-$env:PORT="4002"; cargo run -- friends --server /ip4/127.0.0.1/udp/4001/quic-v1/p2p/<PeerId>
-```
+### Testing on a single PC
 
-In Git Bash, addresses starting with `/` are rewritten as file paths. Prefix the command with
-`MSYS_NO_PATHCONV=1`:
-
-```bash
-MSYS_NO_PATHCONV=1 cargo run -- friends --port 4002 --server /ip4/127.0.0.1/udp/4001/quic-v1/p2p/<PeerId>
-```
-
-When two peers cannot connect directly, the server relays the chat between them (up to 1 MiB per
-connection; never voice or video) while they try to punch a hole through their routers (DCUtR). If
-that works, they talk directly and the relayed connection is closed.
-
-To watch this on a single PC, add `--relay-first`: the log shows `(relayed)`, then
-`Hole punch ... succeeded`. With `--no-hole-punch` as well, they stay on the relay.
-
-Type a line and press Enter to send. `Ctrl+C` quits.
+Give each extra instance its own port with `--port 4002`. `--relay-first` starts through the server
+and `--no-hole-punch` stays there.
 
 Windows Firewall may ask for permission on the first run: allow it on private networks.

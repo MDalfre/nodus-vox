@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result};
@@ -16,10 +16,12 @@ use libp2p::{
     ping, relay, rendezvous,
     swarm::{ConnectionId, SwarmEvent, dial_opts::DialOpts},
 };
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
 
 use crate::{
     behaviour::{ClientBehaviour, ClientBehaviourEvent},
+    invite::Invite,
+    message::{Content, MAX_NICK_CHARS, Message, RoomCipher, valid_nick},
     network, short_id,
 };
 
@@ -29,11 +31,10 @@ const RENDEZVOUS_INTERVAL: Duration = Duration::from_secs(15);
 /// How long a direct connection must have lasted before we drop the relayed one. Closing right
 /// away can leave the other side, which may not have the direct one yet, with no connection at all.
 const RELAY_GRACE: Duration = Duration::from_secs(5);
-/// How many timestamp bytes go in front of the text of each message.
-const TIMESTAMP_LEN: usize = 8;
 
 pub struct Options {
-    pub room: String,
+    pub invite: Invite,
+    pub nick: Option<String>,
     pub friend: Option<Multiaddr>,
     pub server: Option<Multiaddr>,
     pub mdns: bool,
@@ -67,10 +68,21 @@ struct Client {
     relay_first: bool,
     /// Open connections, to know when a relayed one is no longer needed.
     links: HashMap<ConnectionId, Link>,
+    cipher: RoomCipher,
+    nick: String,
+    /// Nicknames of the friends who have said something (or hello).
+    nicks: HashMap<PeerId, String>,
 }
 
 pub async fn run(options: Options) -> Result<()> {
-    let mut client = Client::new(&options)?;
+    let mut keyboard = BufReader::new(tokio::io::stdin()).lines();
+    // Asked before going online, so that nobody sees us without a name.
+    let nick = match &options.nick {
+        Some(nick) => valid_nick(nick)
+            .with_context(|| format!("the nickname needs 1 to {MAX_NICK_CHARS} characters"))?,
+        None => ask_nick(&mut keyboard).await?,
+    };
+    let mut client = Client::new(&options, nick)?;
     println!("My PeerId: {}", client.swarm.local_peer_id());
 
     if let Some(address) = options.friend {
@@ -79,10 +91,9 @@ pub async fn run(options: Options) -> Result<()> {
     }
 
     println!(
-        "Room \"{}\". Type and press Enter (Ctrl+C quits).",
-        options.room
+        "You are {}. Type and press Enter (Ctrl+C quits).",
+        client.nick
     );
-    let mut keyboard = BufReader::new(tokio::io::stdin()).lines();
     // The first tick fires immediately, which connects us to the server.
     let mut timer = tokio::time::interval(RENDEZVOUS_INTERVAL);
 
@@ -91,7 +102,7 @@ pub async fn run(options: Options) -> Result<()> {
         tokio::select! {
             line = keyboard.next_line() => {
                 match line? {
-                    Some(text) => client.publish(text.trim()),
+                    Some(text) => client.say(text.trim()),
                     None => break, // input was closed
                 }
             }
@@ -106,8 +117,19 @@ pub async fn run(options: Options) -> Result<()> {
     Ok(())
 }
 
+async fn ask_nick(keyboard: &mut Lines<BufReader<Stdin>>) -> Result<String> {
+    loop {
+        println!("Your nickname:");
+        let line = keyboard.next_line().await?.context("no nickname given")?;
+        match valid_nick(&line) {
+            Some(nick) => return Ok(nick),
+            None => println!("Use 1 to {MAX_NICK_CHARS} characters."),
+        }
+    }
+}
+
 impl Client {
-    fn new(options: &Options) -> Result<Self> {
+    fn new(options: &Options, nick: String) -> Result<Self> {
         let server = options
             .server
             .clone()
@@ -128,9 +150,9 @@ impl Client {
             })
             .transpose()?;
 
-        let room = format!("nodusvox/room/{}", options.room);
+        let room = options.invite.topic();
         let topic = gossipsub::IdentTopic::new(room.clone());
-        let namespace = rendezvous::Namespace::new(room).context("room name is too long")?;
+        let namespace = rendezvous::Namespace::new(room).context("room topic is too long")?;
 
         let mut swarm = network::build_client_swarm(options.mdns, options.hole_punch)?;
         swarm.behaviour_mut().gossipsub.subscribe(&topic)?;
@@ -143,25 +165,60 @@ impl Client {
             server,
             relay_first: options.relay_first,
             links: HashMap::new(),
+            cipher: RoomCipher::new(options.invite.key),
+            nick,
+            nicks: HashMap::new(),
         })
     }
 
-    fn publish(&mut self, text: &str) {
+    fn say(&mut self, text: &str) {
         if text.is_empty() {
             return;
         }
-        let result = self
-            .swarm
-            .behaviour_mut()
-            .gossipsub
-            .publish(self.topic.clone(), encode(text));
-
-        match result {
-            Ok(_) => {}
+        match self.publish(Content::Text(text.to_string())) {
+            Ok(()) => {}
             Err(gossipsub::PublishError::NoPeersSubscribedToTopic) => {
                 println!("(nobody in the room yet, message not sent)");
             }
             Err(error) => println!("Failed to send: {error}"),
+        }
+    }
+
+    fn publish(&mut self, content: Content) -> Result<(), gossipsub::PublishError> {
+        let message = Message {
+            nick: self.nick.clone(),
+            content,
+        };
+        let Some(payload) = self.cipher.seal(&message) else {
+            println!("Could not encrypt the message");
+            return Ok(());
+        };
+        self.swarm
+            .behaviour_mut()
+            .gossipsub
+            .publish(self.topic.clone(), payload)?;
+        Ok(())
+    }
+
+    /// "Nick (short id)": nicknames are chosen freely, the id tells apart two equal ones.
+    fn name(&self, peer: &PeerId) -> String {
+        match self.nicks.get(peer) {
+            Some(nick) => format!("{nick} ({})", short_id(peer)),
+            None => short_id(peer),
+        }
+    }
+
+    fn receive(&mut self, author: PeerId, payload: &[u8]) {
+        // Ignores whatever was not encrypted with our room key.
+        let Some(message) = self.cipher.open(payload) else {
+            return;
+        };
+        let is_new = self.nicks.insert(author, message.nick).is_none();
+        if is_new {
+            println!("* {} is in the room", self.name(&author));
+        }
+        if let Content::Text(text) = message.content {
+            println!("[{}] {text}", self.name(&author));
         }
     }
 
@@ -289,6 +346,10 @@ impl Client {
                     short_id(&peer_id)
                 );
                 self.links.remove(&connection_id);
+                if num_established == 0 && self.nicks.contains_key(&peer_id) {
+                    println!("* {} left", self.name(&peer_id));
+                    self.nicks.remove(&peer_id);
+                }
                 if let Some(server) = &mut self.server
                     && server.id == peer_id
                     && num_established == 0
@@ -357,13 +418,18 @@ impl Client {
                 ),
             },
             ClientBehaviourEvent::Rendezvous(event) => self.handle_rendezvous_event(event),
-            ClientBehaviourEvent::Gossipsub(gossipsub::Event::Subscribed { peer_id, topic }) => {
-                println!("{} joined topic {topic}", short_id(&peer_id));
+            // Someone arrived: introduce ourselves.
+            ClientBehaviourEvent::Gossipsub(gossipsub::Event::Subscribed { topic, .. })
+                if topic == self.topic.hash() =>
+            {
+                if let Err(error) = self.publish(Content::Hello) {
+                    println!("Could not say hello: {error}");
+                }
             }
             ClientBehaviourEvent::Gossipsub(gossipsub::Event::Message { message, .. }) => {
                 // `source` is who signed the message, even if another peer relayed it.
-                if let (Some(author), Some(text)) = (message.source, decode(&message.data)) {
-                    println!("[{}] {text}", short_id(&author));
+                if let Some(author) = message.source {
+                    self.receive(author, &message.data);
                 }
             }
             ClientBehaviourEvent::Ping(ping::Event {
@@ -431,22 +497,4 @@ fn is_loopback(address: &Multiaddr) -> bool {
     address
         .iter()
         .any(|part| matches!(part, Protocol::Ip4(ip) if ip.is_loopback()))
-}
-
-/// Message content = timestamp + text. Without the timestamp, two identical "hi" would have the
-/// same id (content hash) and the second one would be dropped as a duplicate.
-fn encode(text: &str) -> Vec<u8> {
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos() as u64);
-
-    let mut data = timestamp.to_be_bytes().to_vec();
-    data.extend_from_slice(text.as_bytes());
-    data
-}
-
-/// The reverse of `encode`. `None` if the message is too short.
-fn decode(data: &[u8]) -> Option<String> {
-    let text = data.get(TIMESTAMP_LEN..)?;
-    Some(String::from_utf8_lossy(text).into_owned())
 }
