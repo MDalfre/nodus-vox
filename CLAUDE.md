@@ -1,97 +1,102 @@
-# NodusVox (apelido: NodusV)
+# NodusVox (nickname: NodusV)
 
-App desktop de chat de voz e compartilhamento de tela **100% P2P**, para grupos pequenos de amigos
-(até 10 pessoas). "Nodus" (nó) + "Vox" (voz), em latim.
+Desktop app for **100% P2P** voice chat and screen sharing, for small groups of friends (up to 10
+people). "Nodus" (knot/node) + "Vox" (voice), in Latin.
 
-- Crate: `nodus-vox`. Binário: `nodusvox`. Edition 2024.
-- O `AGENTS.md` da pasta pai (`C:\Users\marci\Github`) é de outro projeto (csdle) e não vale aqui.
+- Crate: `nodus-vox`. Binary: `nodusvox`. Edition 2024.
+- The `AGENTS.md` in the parent folder (`C:\Users\marci\Github`) belongs to another project (csdle)
+  and does not apply here.
 
-## Como o dev quer aprender
+## Language
 
-O dev é Kotlin/Java e está aprendendo Rust com este projeto. Sempre:
+- **The whole project is in English**: code, identifiers, comments, app messages, docs and commit
+  messages.
+- **Conversations with the developer are in Portuguese.**
 
-- Explicar o código fazendo paralelos com Kotlin/Java quando ajudar.
-- Avançar em passos pequenos que dê para entender e testar. Depois de cada passo, dizer como testar.
-- Rodar `cargo build` e `cargo clippy` a cada passo e corrigir os avisos.
-- Fazer um commit no git a cada marco concluído, com mensagem descritiva.
-- Responder em português.
+## How the developer wants to learn
 
-## Decisões de arquitetura
+The developer is a Kotlin/Java dev learning Rust through this project. Always:
 
-### Rede e conexão
+- Explain the code with Kotlin/Java parallels when it helps.
+- Move in small steps that can be understood and tested. After each step, say how to test it.
+- Run `cargo build` and `cargo clippy` at each step and fix the warnings.
+- Make a git commit at each finished milestone, with a descriptive message.
 
-- rust-libp2p para rede, descoberta e NAT traversal. Identidade por par de chaves, sem contas.
-- Preferir QUIC (UDP), que tem mais sucesso em hole punching.
-- Hole punching via AutoNAT + identify + relay (circuit relay v2) + DCUtR. Sem servidor TURN próprio.
-- O mesmo binário roda como cliente ou como servidor (`--modo-servidor`). O modo servidor faz
-  relay de coordenação + rendezvous + identify.
-- Vai existir um "servidor dumb" na nuvem (uma instância do próprio binário em modo servidor, com
-  endereço fixo) só para bootstrap, rendezvous e coordenação do hole punching. Ele **NUNCA** repassa
-  voz nem vídeo e não guarda nada.
-- O app não pode depender do servidor dumb: os clientes guardam os últimos peers vistos e tentam
-  reconectar direto neles; o link de convite pode levar endereços de amigos como pontos de entrada
-  extras; amigos com porta aberta/IPv6 também podem rodar o modo servidor.
-- Quando o hole punching falhar entre dois amigos, a mídia passa por um terceiro amigo alcançável
-  (relay de mídia entre peers), não pelo servidor.
+## Architecture decisions
 
-### Salas
+### Network and connection
 
-- Uma sala é uma chave secreta aleatória de 32 bytes. O hash dela é o tópico de encontro (no
-  rendezvous ou na DHT Kademlia), e a chave também pode criptografar o conteúdo da sala.
-- Link de convite = a chave codificada (ex.: `nodusvox://sala/<chave>`). Manda-se uma vez para cada
-  amigo; o app guarda as salas numa lista local e entra nelas automaticamente ao abrir, como a lista
-  de servidores do Discord. Ninguém "hospeda" a sala.
-- Estado da sala (nome, membros, apelidos, histórico de texto): cada membro guarda uma cópia local e
-  sincroniza com quem estiver online. Começar com "última edição vence" por timestamp; CRDT se
-  precisar no futuro.
-- Remover alguém = gerar uma chave nova e redistribuir para os membros que ficam.
+- rust-libp2p for networking, discovery and NAT traversal. Keypair identity, no accounts.
+- Prefer QUIC (UDP), which succeeds more often at hole punching.
+- Hole punching via AutoNAT + identify + relay (circuit relay v2) + DCUtR. No own TURN server.
+- The same binary runs as client or server (`--server-mode`). Server mode provides coordination
+  relay + rendezvous + identify.
+- There will be a "dumb server" in the cloud (an instance of the same binary in server mode, with a
+  fixed address) only for bootstrap, rendezvous and hole punching coordination. It **NEVER** relays
+  voice or video and stores nothing.
+- The app must not depend on the dumb server: clients save the last seen peers and try to reconnect
+  to them directly; the invite link may carry friends' addresses as extra entry points; friends with
+  an open port/IPv6 can also run server mode.
+- When hole punching fails between two friends, media goes through a third reachable friend
+  (peer-to-peer media relay), not through the server.
 
-### Voz
+### Rooms
 
-- Mesh completa (todo mundo manda para todo mundo). Opus a ~32-48 kbps por stream.
-- Libs previstas: cpal (captura/reprodução) + opus, com jitter buffer.
+- A room is a random 32-byte secret key. Its hash is the meeting topic (on rendezvous or the
+  Kademlia DHT), and the key can also encrypt the room content.
+- Invite link = the encoded key (e.g. `nodusvox://room/<key>`). Sent once to each friend; the app
+  keeps the rooms in a local list and joins them automatically on startup, like Discord's server
+  list. Nobody "hosts" the room.
+- Room state (name, members, nicknames, text history): each member keeps a local copy and syncs with
+  whoever is online. Start with "last write wins" by timestamp; CRDT later if needed.
+- Removing someone = generate a new key and redistribute it to the remaining members.
 
-### Compartilhamento de tela
+### Voice
 
-- Codificar **UMA** vez (encoder de hardware, de preferência NVENC; o dev tem uma RTX 5070) e
-  repassar os mesmos pacotes. É como um SFU, mas distribuído entre os amigos.
-- Distribuição em árvore: quem compartilha manda para 2-3 amigos com bom upload, e eles repassam para
-  o resto. Os repetidores são escolhidos por medição de upload/latência.
-- Simulcast (ex.: 720p + 360p): cada repetidor escolhe a camada por amigo. Qualidade padrão 720p30.
-  Um pouco de delay é aceitável.
-- Agregar pedidos de keyframe (PLI/FIR) nos repetidores, ter um "pai reserva" para reconexão rápida
-  quando um repetidor cai, e mandar o áudio da tela pela mesma árvore com timestamps RTP para manter
-  a sincronia.
-- Para mídia, avaliar o str0m (WebRTC sans-IO, controle de cada pacote RTP) versus RTP/Opus direto
-  sobre streams QUIC do libp2p.
+- Full mesh (everyone sends to everyone). Opus at ~32-48 kbps per stream.
+- Planned libs: cpal (capture/playback) + opus, with a jitter buffer.
+
+### Screen sharing
+
+- Encode **ONCE** (hardware encoder, preferably NVENC; the developer has an RTX 5070) and forward the
+  same packets. Like an SFU, but distributed among friends.
+- Tree distribution: the sharer sends to 2-3 friends with good upload, and they forward to the rest.
+  Forwarders are chosen by measuring upload/latency.
+- Simulcast (e.g. 720p + 360p): each forwarder picks the layer per friend. Default quality 720p30.
+  Some delay is acceptable.
+- Aggregate keyframe requests (PLI/FIR) at forwarders, keep a "backup parent" for fast reconnection
+  when a forwarder drops, and send the screen audio through the same tree with RTP timestamps to keep
+  it in sync.
+- For media, evaluate str0m (sans-IO WebRTC, control of every RTP packet) versus RTP/Opus directly
+  over libp2p QUIC streams.
 
 ### Interface
 
-- Tauri (backend Rust + frontend web), no fim do roadmap.
+- Tauri (Rust backend + web frontend), at the end of the roadmap.
 
 ## Roadmap
 
-- [x] 1. Chat de texto P2P (LAN + endereço direto)
-- [ ] 2. Modo servidor (relay + rendezvous + identify) + hole punching (AutoNAT + DCUtR), para
-      conectar pela internet sem abrir porta no roteador ← **próximo**
-- [ ] 3. Salas via link de convite (chave secreta → tópico), lista de salas salva localmente, cache de
-      peers conhecidos e DHT Kademlia como plano B
-- [ ] 4. Voz entre 2 pessoas (cpal + opus + jitter buffer)
-- [ ] 5. Voz em mesh com o grupo todo
-- [ ] 6. Compartilhamento de tela: captura + encode único (NVENC) + árvore de repasse + simulcast
-- [ ] 7. Interface com Tauri
+- [x] 1. P2P text chat (LAN + direct address)
+- [ ] 2. Server mode (relay + rendezvous + identify) + hole punching (AutoNAT + DCUtR), to connect
+      over the internet without opening router ports ← **next**
+- [ ] 3. Rooms via invite link (secret key → topic), locally saved room list, known-peer cache and
+      Kademlia DHT as plan B
+- [ ] 4. Voice between 2 people (cpal + opus + jitter buffer)
+- [ ] 5. Mesh voice with the whole group
+- [ ] 6. Screen sharing: capture + single encode (NVENC) + forwarding tree + simulcast
+- [ ] 7. Tauri interface
 
-## Estado do código
+## Code status
 
-- `src/main.rs`: argumentos, loop `tokio::select!` (teclado + eventos do swarm).
-- `src/comportamento.rs`: struct `Comportamento` (gossipsub, mdns, identify, ping).
-- `src/rede.rs`: configuração dos protocolos e montagem do swarm.
-- O conteúdo publicado no gossipsub é `8 bytes de timestamp em nanossegundos + texto UTF-8`. O id da
-  mensagem é o hash desse conteúdo; o timestamp impede que dois "oi" iguais sejam descartados como
-  duplicata. Todos os peers precisam usar o mesmo formato.
-- Identidade nova a cada execução (persistir a chave quando as salas forem implementadas).
+- `src/main.rs`: arguments, `tokio::select!` loop (keyboard + swarm events).
+- `src/behaviour.rs`: `NodeBehaviour` struct (gossipsub, mdns, identify, ping).
+- `src/network.rs`: protocol configuration and swarm setup.
+- The content published on gossipsub is `8-byte timestamp in nanoseconds + UTF-8 text`. The message
+  id is the hash of that content; the timestamp keeps two identical "hi" from being dropped as
+  duplicates. All peers must use the same format.
+- Fresh identity on every run (persist the key when rooms are implemented).
 
-## Comandos
+## Commands
 
 ```powershell
 cargo build
@@ -102,7 +107,7 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 ```powershell
-cargo run -- <sala> [multiaddr-do-amigo]
+cargo run -- <room> [friend-multiaddr]
 ```
 
-A porta padrão é 4001; mude com a variável de ambiente `PORTA`.
+Default port is 4001; change it with the `PORT` environment variable.

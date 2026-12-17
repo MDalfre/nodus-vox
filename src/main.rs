@@ -1,7 +1,7 @@
-//! NodusVox, marco 1: chat de texto P2P.
+//! NodusVox, milestone 1: P2P text chat.
 
-mod comportamento;
-mod rede;
+mod behaviour;
+mod network;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -11,127 +11,127 @@ use libp2p::{
 };
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-use crate::comportamento::{Comportamento, ComportamentoEvent};
+use crate::behaviour::{NodeBehaviour, NodeBehaviourEvent};
 
-const PORTA_PADRAO: u16 = 4001;
-const PING_LENTO: Duration = Duration::from_millis(150);
-/// Quantos bytes de timestamp vão na frente do texto de cada mensagem.
-const TAMANHO_CARIMBO: usize = 8;
+const DEFAULT_PORT: u16 = 4001;
+const SLOW_PING: Duration = Duration::from_millis(150);
+/// How many timestamp bytes go in front of the text of each message.
+const TIMESTAMP_LEN: usize = 8;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    // skip(1): o primeiro argumento é o caminho do próprio executável.
-    let mut argumentos = std::env::args().skip(1);
-    let Some(sala) = argumentos.next() else {
-        bail!("uso: nodusvox <sala> [multiaddr-do-amigo]");
+    // skip(1): the first argument is the path of the executable itself.
+    let mut args = std::env::args().skip(1);
+    let Some(room) = args.next() else {
+        bail!("usage: nodusvox <room> [friend-multiaddr]");
     };
-    let amigo: Option<Multiaddr> = argumentos
+    let friend: Option<Multiaddr> = args
         .next()
-        .map(|texto| texto.parse())
+        .map(|text| text.parse())
         .transpose()
-        .context("o endereço do amigo não é um multiaddr válido")?;
-    let porta = ler_porta()?;
+        .context("the friend's address is not a valid multiaddr")?;
+    let port = read_port()?;
 
-    let mut swarm = rede::criar_swarm()?;
-    println!("Meu PeerId: {}", swarm.local_peer_id());
+    let mut swarm = network::build_swarm()?;
+    println!("My PeerId: {}", swarm.local_peer_id());
 
-    let topico = gossipsub::IdentTopic::new(format!("nodusvox/sala/{sala}"));
-    swarm.behaviour_mut().gossipsub.subscribe(&topico)?;
+    let topic = gossipsub::IdentTopic::new(format!("nodusvox/room/{room}"));
+    swarm.behaviour_mut().gossipsub.subscribe(&topic)?;
 
-    swarm.listen_on(format!("/ip4/0.0.0.0/udp/{porta}/quic-v1").parse()?)?;
-    swarm.listen_on(format!("/ip4/0.0.0.0/tcp/{porta}").parse()?)?;
+    swarm.listen_on(format!("/ip4/0.0.0.0/udp/{port}/quic-v1").parse()?)?;
+    swarm.listen_on(format!("/ip4/0.0.0.0/tcp/{port}").parse()?)?;
 
-    if let Some(endereco) = amigo {
-        println!("Conectando em {endereco}...");
-        swarm.dial(endereco)?;
+    if let Some(address) = friend {
+        println!("Connecting to {address}...");
+        swarm.dial(address)?;
     }
 
-    println!("Sala \"{sala}\". Digite e aperte Enter (Ctrl+C sai).");
-    let mut teclado = BufReader::new(tokio::io::stdin()).lines();
+    println!("Room \"{room}\". Type and press Enter (Ctrl+C quits).");
+    let mut keyboard = BufReader::new(tokio::io::stdin()).lines();
 
     loop {
-        // Espera o que acontecer primeiro: uma linha digitada ou um evento da rede.
+        // Waits for whatever happens first: a typed line or a network event.
         tokio::select! {
-            linha = teclado.next_line() => {
-                match linha? {
-                    Some(texto) => publicar(&mut swarm, &topico, texto.trim()),
-                    None => break, // a entrada foi fechada
+            line = keyboard.next_line() => {
+                match line? {
+                    Some(text) => publish(&mut swarm, &topic, text.trim()),
+                    None => break, // input was closed
                 }
             }
-            evento = swarm.select_next_some() => tratar_evento(&mut swarm, evento),
+            event = swarm.select_next_some() => handle_event(&mut swarm, event),
         }
     }
 
     Ok(())
 }
 
-fn ler_porta() -> Result<u16> {
-    match std::env::var("PORTA") {
-        Ok(valor) => valor
+fn read_port() -> Result<u16> {
+    match std::env::var("PORT") {
+        Ok(value) => value
             .parse()
-            .with_context(|| format!("PORTA inválida: {valor}")),
-        Err(_) => Ok(PORTA_PADRAO),
+            .with_context(|| format!("invalid PORT: {value}")),
+        Err(_) => Ok(DEFAULT_PORT),
     }
 }
 
-fn publicar(swarm: &mut Swarm<Comportamento>, topico: &gossipsub::IdentTopic, texto: &str) {
-    if texto.is_empty() {
+fn publish(swarm: &mut Swarm<NodeBehaviour>, topic: &gossipsub::IdentTopic, text: &str) {
+    if text.is_empty() {
         return;
     }
-    let resultado = swarm
+    let result = swarm
         .behaviour_mut()
         .gossipsub
-        .publish(topico.clone(), codificar(texto));
+        .publish(topic.clone(), encode(text));
 
-    match resultado {
+    match result {
         Ok(_) => {}
         Err(gossipsub::PublishError::NoPeersSubscribedToTopic) => {
-            println!("(ninguém na sala ainda, mensagem não enviada)");
+            println!("(nobody in the room yet, message not sent)");
         }
-        Err(erro) => println!("Falha ao enviar: {erro}"),
+        Err(error) => println!("Failed to send: {error}"),
     }
 }
 
-/// Conteúdo da mensagem = carimbo de tempo + texto. Sem o carimbo, dois "oi" iguais teriam o
-/// mesmo id (hash do conteúdo) e o segundo seria descartado como duplicata.
-fn codificar(texto: &str) -> Vec<u8> {
-    let carimbo = SystemTime::now()
+/// Message content = timestamp + text. Without the timestamp, two identical "hi" would have the
+/// same id (content hash) and the second one would be dropped as a duplicate.
+fn encode(text: &str) -> Vec<u8> {
+    let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |duracao| duracao.as_nanos() as u64);
+        .map_or(0, |duration| duration.as_nanos() as u64);
 
-    let mut dados = carimbo.to_be_bytes().to_vec();
-    dados.extend_from_slice(texto.as_bytes());
-    dados
+    let mut data = timestamp.to_be_bytes().to_vec();
+    data.extend_from_slice(text.as_bytes());
+    data
 }
 
-/// Caminho inverso do `codificar`. `None` se a mensagem for curta demais.
-fn decodificar(dados: &[u8]) -> Option<String> {
-    let texto = dados.get(TAMANHO_CARIMBO..)?;
-    Some(String::from_utf8_lossy(texto).into_owned())
+/// The reverse of `encode`. `None` if the message is too short.
+fn decode(data: &[u8]) -> Option<String> {
+    let text = data.get(TIMESTAMP_LEN..)?;
+    Some(String::from_utf8_lossy(text).into_owned())
 }
 
-/// Os últimos 6 caracteres do PeerId, para identificar quem é quem na tela.
-fn apelido(peer: &PeerId) -> String {
+/// The last 6 characters of the PeerId, to tell who is who on screen.
+fn short_id(peer: &PeerId) -> String {
     let id = peer.to_base58();
     id[id.len().saturating_sub(6)..].to_string()
 }
 
-fn tratar_evento(swarm: &mut Swarm<Comportamento>, evento: SwarmEvent<ComportamentoEvent>) {
-    match evento {
+fn handle_event(swarm: &mut Swarm<NodeBehaviour>, event: SwarmEvent<NodeBehaviourEvent>) {
+    match event {
         SwarmEvent::NewListenAddr { address, .. } => {
-            println!("Escutando em {address}/p2p/{}", swarm.local_peer_id());
+            println!("Listening on {address}/p2p/{}", swarm.local_peer_id());
         }
         SwarmEvent::ListenerClosed {
-            reason: Err(erro), ..
+            reason: Err(error), ..
         } => {
-            println!("Parei de escutar (a porta está em uso?): {erro}");
+            println!("Stopped listening (is the port in use?): {error}");
         }
         SwarmEvent::ConnectionEstablished {
             peer_id, endpoint, ..
         } => {
             println!(
-                "Conexão aberta com {} via {}",
-                apelido(&peer_id),
+                "Connection opened with {} via {}",
+                short_id(&peer_id),
                 endpoint.get_remote_address()
             );
         }
@@ -141,51 +141,51 @@ fn tratar_evento(swarm: &mut Swarm<Comportamento>, evento: SwarmEvent<Comportame
             ..
         } => {
             println!(
-                "Conexão fechada com {} (restam {num_established})",
-                apelido(&peer_id)
+                "Connection closed with {} ({num_established} left)",
+                short_id(&peer_id)
             );
         }
         SwarmEvent::OutgoingConnectionError { peer_id, error, .. } => {
-            let quem = peer_id.map_or_else(|| "?".to_string(), |p| apelido(&p));
-            println!("Falha ao conectar em {quem}: {error}");
+            let who = peer_id.map_or_else(|| "?".to_string(), |p| short_id(&p));
+            println!("Failed to connect to {who}: {error}");
         }
         SwarmEvent::IncomingConnectionError { error, .. } => {
-            println!("Falha numa conexão recebida: {error}");
+            println!("Incoming connection failed: {error}");
         }
-        SwarmEvent::Behaviour(ComportamentoEvent::Mdns(mdns::Event::Discovered(peers))) => {
-            for (peer, endereco) in peers {
-                println!("mDNS: achei {} em {endereco}", apelido(&peer));
+        SwarmEvent::Behaviour(NodeBehaviourEvent::Mdns(mdns::Event::Discovered(peers))) => {
+            for (peer, address) in peers {
+                println!("mDNS: found {} at {address}", short_id(&peer));
                 swarm.behaviour_mut().gossipsub.add_explicit_peer(&peer);
             }
         }
-        SwarmEvent::Behaviour(ComportamentoEvent::Mdns(mdns::Event::Expired(peers))) => {
+        SwarmEvent::Behaviour(NodeBehaviourEvent::Mdns(mdns::Event::Expired(peers))) => {
             for (peer, _) in peers {
                 swarm.behaviour_mut().gossipsub.remove_explicit_peer(&peer);
             }
         }
-        SwarmEvent::Behaviour(ComportamentoEvent::Gossipsub(gossipsub::Event::Subscribed {
+        SwarmEvent::Behaviour(NodeBehaviourEvent::Gossipsub(gossipsub::Event::Subscribed {
             peer_id,
             topic,
         })) => {
-            println!("{} está no tópico {topic}", apelido(&peer_id));
+            println!("{} joined topic {topic}", short_id(&peer_id));
         }
-        SwarmEvent::Behaviour(ComportamentoEvent::Gossipsub(gossipsub::Event::Message {
+        SwarmEvent::Behaviour(NodeBehaviourEvent::Gossipsub(gossipsub::Event::Message {
             message,
             ..
         })) => {
-            // `source` é quem assinou a mensagem, mesmo que ela tenha passado por outro peer.
-            if let (Some(autor), Some(texto)) = (message.source, decodificar(&message.data)) {
-                println!("[{}] {texto}", apelido(&autor));
+            // `source` is who signed the message, even if it was relayed by another peer.
+            if let (Some(author), Some(text)) = (message.source, decode(&message.data)) {
+                println!("[{}] {text}", short_id(&author));
             }
         }
-        SwarmEvent::Behaviour(ComportamentoEvent::Ping(ping::Event {
+        SwarmEvent::Behaviour(NodeBehaviourEvent::Ping(ping::Event {
             peer,
             result: Ok(rtt),
             ..
-        })) if rtt > PING_LENTO => {
-            println!("Ping alto com {}: {} ms", apelido(&peer), rtt.as_millis());
+        })) if rtt > SLOW_PING => {
+            println!("High ping with {}: {} ms", short_id(&peer), rtt.as_millis());
         }
-        // Os demais eventos não interessam por enquanto.
+        // Other events don't matter for now.
         _ => {}
     }
 }

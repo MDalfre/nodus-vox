@@ -1,11 +1,11 @@
 /target
 
-# configuração local e segredos
+# local config and secrets
 .env
 *.key
 *.log
 
-# editores e sistema
+# editors and OS
 .idea/
 .vscode/
 *.iml

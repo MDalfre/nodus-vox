@@ -1,28 +1,28 @@
 # NodusVox
 
-Chat de voz e compartilhamento de tela 100% P2P para grupos pequenos de amigos (até 10 pessoas).
-Por enquanto: **chat de texto P2P** na rede local ou por endereço direto.
+100% P2P voice chat and screen sharing for small groups of friends (up to 10 people).
+So far: **P2P text chat** over the local network or by direct address.
 
-## Como rodar
+## Running
 
-Precisa do [Rust](https://rustup.rs) (e, no Windows, das ferramentas de C++ do Visual Studio).
-
-```powershell
-cargo run -- amigos
-```
-
-Os peers na mesma rede local se encontram sozinhos (mDNS). Para conectar por endereço direto:
+Requires [Rust](https://rustup.rs) (and, on Windows, the Visual Studio C++ build tools).
 
 ```powershell
-cargo run -- amigos /ip4/192.168.0.10/udp/4001/quic-v1
+cargo run -- friends
 ```
 
-Para rodar duas instâncias no mesmo PC, use outra porta na segunda:
+Peers on the same local network find each other automatically (mDNS). To connect by direct address:
 
 ```powershell
-$env:PORTA="4002"; cargo run -- amigos
+cargo run -- friends /ip4/192.168.0.10/udp/4001/quic-v1
 ```
 
-Digite uma linha e aperte Enter para enviar. `Ctrl+C` sai.
+To run two instances on the same PC, use another port for the second one:
 
-O Firewall do Windows pode pedir permissão na primeira execução: libere em redes privadas.
+```powershell
+$env:PORT="4002"; cargo run -- friends
+```
+
+Type a line and press Enter to send. `Ctrl+C` quits.
+
+Windows Firewall may ask for permission on the first run: allow it on private networks.
