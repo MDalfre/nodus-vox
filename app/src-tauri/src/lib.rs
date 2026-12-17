@@ -1,0 +1,152 @@
+//! The window adapter: each `#[tauri::command]` is called by the React code and becomes a core
+//! `Command`; each core `Event` is emitted back to the window.
+
+mod events;
+
+use std::sync::Mutex;
+
+use events::UiEvent;
+use nodus_vox::core::{
+    self, Command, Config, Invite, MAX_NICK_CHARS, Node, Store, parse_server, valid_nick,
+};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, State};
+use tokio::sync::mpsc::UnboundedSender;
+
+const DEFAULT_PORT: u16 = 4001;
+
+/// Filled once the node is running.
+#[derive(Default)]
+struct App {
+    commands: Mutex<Option<UnboundedSender<Command>>>,
+}
+
+/// What the first screen shows from the saved profile.
+#[derive(Serialize)]
+struct Saved {
+    nick: String,
+    rooms: Vec<String>,
+}
+
+fn text_of(error: impl std::fmt::Display) -> String {
+    format!("{error:#}")
+}
+
+/// The profile folder is the same one the terminal client uses.
+fn open_store() -> Result<Store, String> {
+    let folder = std::env::var_os("NODUSVOX_HOME").map(Into::into);
+    Store::open(folder).map_err(text_of)
+}
+
+#[tauri::command]
+fn saved_profile() -> Result<Saved, String> {
+    let profile = open_store()?.load().map_err(text_of)?;
+    Ok(Saved {
+        nick: profile.nick.unwrap_or_default(),
+        rooms: profile.rooms.into_iter().map(|room| room.name).collect(),
+    })
+}
+
+fn launch(nick: &str, server: &str, port: u16) -> Result<Node, String> {
+    let server = match server.trim() {
+        "" => None,
+        text => Some(parse_server(text).map_err(text_of)?),
+    };
+    let store = open_store()?;
+    let profile = store.load().map_err(text_of)?;
+    let config = Config {
+        nick: nick.to_string(),
+        server,
+        friend: None,
+        mdns: true,
+        relay_first: false,
+        hole_punch: true,
+        port,
+    };
+    core::start(config, store, profile).map_err(text_of)
+}
+
+/// Goes online. Async so that it runs inside Tauri's Tokio runtime, which the core needs.
+#[tauri::command]
+async fn start(
+    window: AppHandle,
+    app: State<'_, App>,
+    nick: String,
+    server: String,
+) -> Result<(), String> {
+    if valid_nick(&nick).is_none() {
+        return Err(format!(
+            "The nickname needs 1 to {MAX_NICK_CHARS} characters"
+        ));
+    }
+    let mut commands = app.commands.lock().map_err(text_of)?;
+    if commands.is_some() {
+        return Ok(());
+    }
+    let port = std::env::var("PORT")
+        .ok()
+        .and_then(|port| port.parse().ok())
+        .unwrap_or(DEFAULT_PORT);
+    // The usual port may be taken (the terminal client, say): then any free one will do.
+    let mut node = launch(&nick, &server, port).or_else(|_| launch(&nick, &server, 0))?;
+    *commands = Some(node.commands);
+
+    tauri::async_runtime::spawn(async move {
+        while let Some(event) = node.events.recv().await {
+            // Fails only if the window is already gone.
+            let _ = window.emit("node-event", UiEvent::from(event));
+        }
+    });
+    Ok(())
+}
+
+fn send(app: &State<'_, App>, command: Command) -> Result<(), String> {
+    let commands = app.commands.lock().map_err(text_of)?;
+    let sender = commands.as_ref().ok_or("Not connected yet")?;
+    sender.send(command).map_err(text_of)
+}
+
+#[tauri::command]
+fn say(app: State<'_, App>, room: String, text: String) -> Result<(), String> {
+    send(&app, Command::Say { room, text })
+}
+
+#[tauri::command]
+fn create_room(app: State<'_, App>, name: String) -> Result<(), String> {
+    let name = valid_nick(&name).ok_or("Give the room a name")?;
+    send(&app, Command::CreateRoom { name })
+}
+
+#[tauri::command]
+fn join_room(app: State<'_, App>, invite: String, name: String) -> Result<(), String> {
+    let invite: Invite = invite.trim().parse().map_err(text_of)?;
+    let name = valid_nick(&name);
+    send(&app, Command::Join { invite, name })
+}
+
+#[tauri::command]
+fn leave_room(app: State<'_, App>, room: String) -> Result<(), String> {
+    send(&app, Command::Leave { room })
+}
+
+/// Checks an invite before going online, so that a typo is reported on the first screen.
+#[tauri::command]
+fn check_invite(invite: String) -> Result<(), String> {
+    invite.trim().parse::<Invite>().map(drop).map_err(text_of)
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .manage(App::default())
+        .invoke_handler(tauri::generate_handler![
+            saved_profile,
+            start,
+            say,
+            create_room,
+            join_room,
+            leave_room,
+            check_invite
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
