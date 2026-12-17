@@ -37,6 +37,13 @@ Then point each client at it:
 $env:PORT="4002"; cargo run -- friends --server /ip4/127.0.0.1/udp/4001/quic-v1/p2p/<PeerId>
 ```
 
+In Git Bash, addresses starting with `/` are rewritten as file paths. Prefix the command with
+`MSYS_NO_PATHCONV=1`:
+
+```bash
+MSYS_NO_PATHCONV=1 cargo run -- friends --port 4002 --server /ip4/127.0.0.1/udp/4001/quic-v1/p2p/<PeerId>
+```
+
 For now this only introduces peers that can already reach each other; it does not cross NATs yet.
 
 Type a line and press Enter to send. `Ctrl+C` quits.

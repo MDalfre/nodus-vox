@@ -22,6 +22,7 @@ struct Cli {
     room: Option<String>,
 
     /// Address of a friend to dial directly
+    #[arg(value_parser = parse_address)]
     friend: Option<Multiaddr>,
 
     /// Run as a rendezvous server instead of a chat client
@@ -29,7 +30,7 @@ struct Cli {
     server_mode: bool,
 
     /// Rendezvous server address, ending in /p2p/<PeerId>
-    #[arg(long, value_name = "MULTIADDR")]
+    #[arg(long, value_name = "MULTIADDR", value_parser = parse_address)]
     server: Option<Multiaddr>,
 
     /// Disable local network discovery
@@ -43,6 +44,20 @@ struct Cli {
     /// UDP (QUIC) and TCP port to listen on
     #[arg(long, env = "PORT", default_value_t = 4001)]
     port: u16,
+}
+
+/// Parses a multiaddr, explaining the most common way it gets broken on Windows.
+fn parse_address(text: &str) -> Result<Multiaddr, String> {
+    text.parse().map_err(|error| {
+        // Git Bash mistakes "/ip4/..." for a file path and turns it into "C:/.../ip4/...".
+        if !text.starts_with('/') && text.contains("/ip4/") {
+            "Git Bash rewrote the address as a file path. \
+             Put MSYS_NO_PATHCONV=1 before the command, or use PowerShell."
+                .to_string()
+        } else {
+            format!("{error}")
+        }
+    })
 }
 
 #[tokio::main]
