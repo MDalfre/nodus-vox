@@ -1,7 +1,8 @@
 # NodusVox app
 
-The desktop window of [NodusVox](../nodus-vox): peer-to-peer chat for small groups of friends.
-Tauri (Rust) + React + TypeScript. It depends on the `nodus-vox` library in the sibling folder.
+The desktop window of [NodusVox](..): peer-to-peer chat for small groups of friends.
+Tauri (Rust) + React + TypeScript. It depends on the `nodus-vox` library at the root of this repository.
+Run the commands below from this `app` folder.
 
 ## Develop
 

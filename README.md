@@ -3,6 +3,9 @@
 100% P2P voice chat and screen sharing for small groups of friends (up to 10 people).
 So far: **P2P text chat** over the local network or by direct address.
 
+This repository holds the core library and terminal client (root) and the desktop window
+([`app/`](app/README.md)). The server lives in its own repository, `nodus-vox-server`.
+
 ## Running
 
 Requires [Rust](https://rustup.rs) (and, on Windows, the Visual Studio C++ build tools).

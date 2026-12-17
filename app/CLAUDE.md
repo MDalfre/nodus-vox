@@ -1,6 +1,6 @@
 # NodusVox app
 
-The desktop window of NodusVox. Read `../nodus-vox/CLAUDE.md` first: goals, architecture, roadmap
+The desktop window of NodusVox. Read `../CLAUDE.md` first: goals, architecture, roadmap
 and working rules live there (English project, conversations in Portuguese).
 
 This is only an adapter over the `nodus_vox::core` library: networking and rooms belong there.
