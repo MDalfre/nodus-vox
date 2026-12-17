@@ -25,7 +25,8 @@ Without `--no-bundle` it also builds an installer.
 ## Notes
 
 - **Join voice** enters the voice channel of the room: everyone in it hears each other (direct
-  connections, default microphone). Use headphones for the best result.
+  connections). Pick the microphone under "Voice connected"; click a friend's name to change their
+  volume (0-200%, only for you). Use headphones for the best result.
 - **Share screen** tells the room you are live; whoever clicks **Watch** receives your screen
   (720p30), one upload per viewer.
   Tick "share audio" in the system picker to send the sound too. Double click a video for full

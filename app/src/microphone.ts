@@ -17,11 +17,16 @@ export type Microphone = {
   stop: () => void;
 };
 
-export async function openMicrophone(): Promise<Microphone> {
-  const raw = await navigator.mediaDevices.getUserMedia({
-    // One noise filter is enough: two in a row distort the voice.
-    audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true },
-  });
+/** `deviceId` empty means the system's default microphone. */
+export async function openMicrophone(deviceId: string): Promise<Microphone> {
+  // One noise filter is enough: two in a row distort the voice.
+  const audio = { echoCancellation: true, noiseSuppression: false, autoGainControl: true };
+  const open = (constraints: MediaTrackConstraints) =>
+    navigator.mediaDevices.getUserMedia({ audio: constraints });
+  // The chosen one may have been unplugged since: then the default will do.
+  const raw = deviceId
+    ? await open({ ...audio, deviceId: { exact: deviceId } }).catch(() => open(audio))
+    : await open(audio);
   // RNNoise only works at 48 kHz.
   const context = new AudioContext({ sampleRate: 48_000 });
   const source = context.createMediaStreamSource(raw);

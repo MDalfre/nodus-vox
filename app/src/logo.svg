@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#1b1d2b"/>
+  <rect width="512" height="512" rx="112" fill="#212b2f"/>
   <!-- Three linked nodes drawing a V: the peers and the "Nodus". -->
-  <path d="M128 146 256 372 384 146" fill="none" stroke="#6c72ff" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M128 146H384" fill="none" stroke="#6c72ff" stroke-width="16" stroke-dasharray="2 38" stroke-linecap="round"/>
-  <circle cx="128" cy="146" r="54" fill="#e6e7ec"/>
-  <circle cx="384" cy="146" r="54" fill="#e6e7ec"/>
-  <circle cx="256" cy="372" r="62" fill="#7fd1a0"/>
+  <path d="M128 146 256 372 384 146" fill="none" stroke="#2dd4bf" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M128 146H384" fill="none" stroke="#2dd4bf" stroke-width="16" stroke-dasharray="2 38" stroke-linecap="round"/>
+  <circle cx="128" cy="146" r="54" fill="#e6eeee"/>
+  <circle cx="384" cy="146" r="54" fill="#e6eeee"/>
+  <circle cx="256" cy="372" r="62" fill="#2dd4bf"/>
 </svg>

@@ -1,11 +1,13 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Mic, MicOff, NoConnection, PhoneOff, Screen, Stop } from "./icons";
+import { Copy, Exit, Mic, Screen, Stop } from "./icons";
 import logo from "./logo.svg";
+import { Members, Person, short } from "./Members";
 import { RoomChoice, RoomFields, useRoomChoice } from "./RoomForm";
 import { ShareState } from "./share";
-import { State } from "./state";
+import { Room, State } from "./state";
 import { Video } from "./Video";
-import { VoiceState } from "./voice";
+import { Voice, VoiceState } from "./voice";
+import { VoicePanel } from "./VoicePanel";
 
 type Props = {
   state: State;
@@ -13,10 +15,7 @@ type Props = {
   error: string;
   share: ShareState;
   voice: VoiceState;
-  onJoinVoice: (room: string, friends: string[]) => void;
-  onLeaveVoice: () => void;
-  onToggleMute: () => void;
-  micLevel: () => number;
+  voiceControls: Voice;
   onShare: (room: string, friends: string[]) => void;
   onStopSharing: () => void;
   onWatch: (id: string) => void;
@@ -27,26 +26,25 @@ type Props = {
   onLeave: (room: string) => void;
 };
 
-/** "Bob (a1b2c3)" → "Bob". The full form stays in the tooltip. */
-const short = (name: string) => name.replace(/ \([^()]*\)$/, "");
-
-/** Moves while our microphone picks something up. */
-function Level({ read }: { read: () => number }) {
-  const [level, setLevel] = useState(0);
+/** Ids of who is talking, refreshed a few times per second. */
+function useSpeaking(controls: Voice) {
+  const [speaking, setSpeaking] = useState("");
   useEffect(() => {
-    const timer = setInterval(() => setLevel(read()), 100);
+    // Kept as one string so that React only redraws when it changes.
+    const timer = setInterval(() => setSpeaking(controls.speaking().join(" ")), 150);
     return () => clearInterval(timer);
-  }, [read]);
-  return <meter title="Your microphone" min={0} max={1} value={level} />;
+  }, [controls]);
+  return speaking.split(" ");
 }
 
 export function Chat(props: Props) {
-  const { state, share, voice, onSelect, onSay, onAdd, onLeave } = props;
+  const { state, share, voice, voiceControls, onSelect, onSay, onAdd, onLeave } = props;
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const [leaving, setLeaving] = useState("");
   const [copied, setCopied] = useState("");
   const form = useRoomChoice("join");
+  const speaking = useSpeaking(voiceControls);
   const bottom = useRef<HTMLDivElement>(null);
   const room = state.rooms.find((r) => r.name === state.current);
   const offers = share.screens.filter((screen) => screen.status !== "watching");
@@ -76,20 +74,31 @@ export function Chat(props: Props) {
   async function copy(invite: string) {
     await navigator.clipboard.writeText(invite);
     setCopied(invite);
+    setTimeout(() => setCopied(""), 2000);
   }
 
-  const live = (roomName: string, id: string) =>
-    share.screens.some((screen) => screen.room === roomName && screen.id === id) && (
-      <em>LIVE</em>
-    );
-
-  /** The microphone next to whoever is in the voice channel of this room. */
-  const mic = (roomName: string, id: string) => {
-    const member = voice.members[id];
-    if (member?.room !== roomName) return null;
-    if (member.failed) return <NoConnection title="No direct connection" />;
-    return member.muted ? <MicOff title="Muted" /> : <Mic title="In voice" />;
-  };
+  function people(r: Room): Person[] {
+    const inThisVoice = voice.room === r.name;
+    const me: Person = {
+      id: "me",
+      name: props.nick,
+      me: true,
+      live: share.sharing === r.name,
+      speaking: inThisVoice && speaking.includes("me"),
+      voice: inThisVoice ? { muted: voice.muted, failed: false, volume: 1 } : undefined,
+    };
+    const friends = Object.entries(r.online).map(([id, name]) => {
+      const member = voice.members[id]?.room === r.name ? voice.members[id] : undefined;
+      return {
+        id,
+        name,
+        live: share.screens.some((screen) => screen.room === r.name && screen.id === id),
+        speaking: !!member && speaking.includes(id),
+        voice: member,
+      };
+    });
+    return [me, ...friends];
+  }
 
   return (
     <div className="chat">
@@ -107,24 +116,13 @@ export function Chat(props: Props) {
             >
               {r.name}
             </button>
-            <ul className="members">
-              <li>
-                {props.nick} <small>(you)</small>
-                {voice.room === r.name &&
-                  (voice.muted ? <MicOff title="Muted" /> : <Mic title="In voice" />)}
-                {share.sharing === r.name && <em>LIVE</em>}
-              </li>
-              {Object.entries(r.online).map(([id, name]) => (
-                <li key={id} title={name}>
-                  {short(name)}
-                  {mic(r.name, id)}
-                  {live(r.name, id)}
-                </li>
-              ))}
-            </ul>
+            <Members
+              people={people(r)}
+              onVolume={(id, volume) => voiceControls.setVolume(id, volume)}
+            />
           </section>
         ))}
-        <button className="tab" onClick={() => setAdding(!adding)}>
+        <button className="quiet" onClick={() => setAdding(!adding)}>
           {adding ? "Cancel" : "+ Add room"}
         </button>
         {adding && (
@@ -133,26 +131,13 @@ export function Chat(props: Props) {
             <button className="primary">OK</button>
           </form>
         )}
-        {voice.room && (
-          <div className="voicebar">
-            <span>
-              Voice: <b>{voice.room}</b>
-            </span>
-            <Level read={props.micLevel} />
-            <button className={voice.muted ? "tab active" : "tab"} onClick={props.onToggleMute}>
-              {voice.muted ? <MicOff /> : <Mic />}
-              {voice.muted ? "Unmute" : "Mute"}
-            </button>
-            <button className="share stop" onClick={props.onLeaveVoice}>
-              <PhoneOff />
-              Leave voice
-            </button>
-          </div>
-        )}
-        <details className="log">
-          <summary>Network log</summary>
-          <pre>{state.log.join("\n")}</pre>
-        </details>
+        <div className="bottom">
+          {voice.room && <VoicePanel state={voice} controls={voiceControls} />}
+          <details>
+            <summary>Network log</summary>
+            <pre>{state.log.join("\n")}</pre>
+          </details>
+        </div>
       </aside>
 
       <main>
@@ -160,20 +145,13 @@ export function Chat(props: Props) {
           <>
             <header>
               <strong>{room.name}</strong>
-              {voice.room !== room.name && (
-                <button
-                  className="share"
-                  onClick={() => props.onJoinVoice(room.name, Object.keys(room.online))}
-                >
-                  <Mic />
-                  Join voice
-                </button>
-              )}
-              <button className="tab" onClick={() => copy(room.invite)}>
-                {copied === room.invite ? "Copied!" : "Copy invite"}
+              <button className="quiet" title="Copy invite" onClick={() => copy(room.invite)}>
+                <Copy />
+                {copied === room.invite && "Copied!"}
               </button>
               <button
-                className="tab"
+                className="quiet"
+                title="Leave room"
                 onClick={() => {
                   if (leaving !== room.name) return setLeaving(room.name);
                   onLeave(room.name);
@@ -181,16 +159,26 @@ export function Chat(props: Props) {
                 }}
                 onBlur={() => setLeaving("")}
               >
-                {leaving === room.name ? "Click again to leave" : "Leave"}
+                <Exit />
+                {leaving === room.name && "Click again to leave"}
               </button>
+              {voice.room !== room.name && (
+                <button
+                  className="primary"
+                  onClick={() => void voiceControls.join(room.name, Object.keys(room.online))}
+                >
+                  <Mic />
+                  Join voice
+                </button>
+              )}
               {share.sharing === room.name ? (
-                <button className="share stop" onClick={props.onStopSharing}>
+                <button className="stop" onClick={props.onStopSharing}>
                   <Stop />
                   Stop sharing ({share.viewers} watching)
                 </button>
               ) : (
                 <button
-                  className="share"
+                  className="primary"
                   onClick={() => props.onShare(room.name, Object.keys(room.online))}
                 >
                   <Screen />
@@ -208,9 +196,7 @@ export function Chat(props: Props) {
                     Watch
                   </button>
                 ) : (
-                  <button className="tab" onClick={() => props.onStopWatching(screen.id)}>
-                    Connecting… cancel
-                  </button>
+                  <button onClick={() => props.onStopWatching(screen.id)}>Connecting… cancel</button>
                 )}
               </div>
             ))}

@@ -1,6 +1,7 @@
 // One voice channel per room. Everyone in it connects directly to everyone else (full mesh).
 
 import { Microphone, openMicrophone } from "./microphone";
+import { Playback } from "./playback";
 import { candidates, ICE, SendSignal } from "./rtc";
 
 /**
@@ -13,22 +14,46 @@ type Signal =
   | { kind: "v-leave"; session: string };
 
 /** Someone else in a voice channel. */
-export type VoiceMember = { room: string; muted: boolean; failed: boolean };
+export type VoiceMember = {
+  room: string;
+  muted: boolean;
+  failed: boolean;
+  /** How loud we play them: 1 is normal, up to 2. */
+  volume: number;
+};
 
 export type VoiceState = {
   /** Room whose voice channel we are in, if any. */
   room?: string;
   muted: boolean;
   members: Record<string, VoiceMember>;
+  /** The chosen microphone; empty for the system's default. */
+  microphone: string;
   error: string;
 };
 
-export const silent: VoiceState = { muted: false, members: {}, error: "" };
+const MICROPHONE_KEY = "nodusvox.microphone";
+/** By PeerId, so that a friend keeps their volume across sessions. */
+const VOLUMES_KEY = "nodusvox.volumes";
+
+export const silent: VoiceState = {
+  muted: false,
+  members: {},
+  microphone: localStorage.getItem(MICROPHONE_KEY) ?? "",
+  error: "",
+};
+
+/** Above this audio level, someone counts as speaking. */
+const SPEAKING = 0.02;
 
 /** Opus, plenty for speech. */
 const MAX_BITRATE = 48_000;
 
-type Member = VoiceMember & { session: string; pc?: RTCPeerConnection; audio?: HTMLAudioElement };
+type Member = Omit<VoiceMember, "volume"> & {
+  session: string;
+  pc?: RTCPeerConnection;
+  audio?: Playback;
+};
 type Mine = { room: string; session: string; mic: Microphone; audience: Set<string> };
 
 export class Voice {
@@ -37,6 +62,8 @@ export class Voice {
   private muted = false;
   private joining = false;
   private error = "";
+  private microphone = silent.microphone;
+  private volumes: Record<string, number> = JSON.parse(localStorage.getItem(VOLUMES_KEY) ?? "{}");
 
   constructor(
     private send: SendSignal,
@@ -48,7 +75,7 @@ export class Voice {
     this.joining = true;
     try {
       this.leave();
-      const mic = await openMicrophone();
+      const mic = await openMicrophone(this.microphone);
       mic.setEnabled(!this.muted);
       this.mine = { room, session: crypto.randomUUID(), mic, audience: new Set() };
       this.error = mic.filtered ? "" : "The noise filter could not start; using the basic one.";
@@ -83,6 +110,47 @@ export class Voice {
       );
     }
     this.publish();
+  }
+
+  /** Changes microphone, in the middle of a call too: the connections stay up. */
+  async setMicrophone(deviceId: string) {
+    this.microphone = deviceId;
+    localStorage.setItem(MICROPHONE_KEY, deviceId);
+    this.publish();
+    const mine = this.mine;
+    if (!mine) return;
+    try {
+      const mic = await openMicrophone(deviceId);
+      // Left the channel, or chose another one, while this one was opening.
+      if (this.mine !== mine || this.microphone !== deviceId) return mic.stop();
+      mic.setEnabled(!this.muted);
+      const [track] = mic.stream.getAudioTracks();
+      for (const { pc } of this.members.values()) {
+        for (const sender of pc?.getSenders() ?? []) await sender.replaceTrack(track);
+      }
+      mine.mic.stop();
+      mine.mic = mic;
+    } catch (e) {
+      this.error = `Could not use that microphone: ${(e as Error).message}`;
+      this.publish();
+    }
+  }
+
+  setVolume(id: string, volume: number) {
+    this.volumes[id] = volume;
+    localStorage.setItem(VOLUMES_KEY, JSON.stringify(this.volumes));
+    this.members.get(id)?.audio?.setVolume(volume);
+    this.publish();
+  }
+
+  /** Who is talking right now; "me" for ourselves. */
+  speaking() {
+    const talking = this.level() > SPEAKING * 3 ? ["me"] : [];
+    for (const [id, { pc }] of this.members) {
+      const source = pc?.getReceivers()[0]?.getSynchronizationSources()[0];
+      if ((source?.audioLevel ?? 0) > SPEAKING) talking.push(id);
+    }
+    return talking;
   }
 
   /** Loudness of our microphone, from 0 to 1. */
@@ -178,8 +246,9 @@ export class Voice {
     const pc = new RTCPeerConnection(ICE);
     member.pc = pc;
     pc.ontrack = (event) => {
-      member.audio = new Audio();
-      member.audio.srcObject = event.streams[0];
+      const id = [...this.members].find(([, other]) => other === member)?.[0] ?? "";
+      member.audio?.stop();
+      member.audio = new Playback(event.streams[0], this.volumes[id] ?? 1);
       member.audio.play().catch((e) => {
         this.error = `Could not play a friend's voice: ${e.message}`;
         this.publish();
@@ -220,7 +289,7 @@ export class Voice {
 
   private disconnect(member: Member) {
     member.pc?.close();
-    if (member.audio) member.audio.srcObject = null;
+    member.audio?.stop();
     member.pc = member.audio = undefined;
     member.failed = false;
   }
@@ -238,8 +307,12 @@ export class Voice {
       room: this.mine?.room,
       muted: this.muted,
       members: Object.fromEntries(
-        [...this.members].map(([id, { room, muted, failed }]) => [id, { room, muted, failed }]),
+        [...this.members].map(([id, { room, muted, failed }]) => [
+          id,
+          { room, muted, failed, volume: this.volumes[id] ?? 1 },
+        ]),
       ),
+      microphone: this.microphone,
       error: this.error,
     });
   }
