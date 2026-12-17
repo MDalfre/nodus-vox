@@ -57,6 +57,7 @@ details label { margin-top: 8px; }
 .voicebar, aside > .log:last-child { margin-top: auto; }
 .voicebar { display: grid; gap: 6px; border-top: 1px solid #34363f; padding-top: 8px; }
 .voicebar + .log { margin-top: 0; }
+meter { width: 100%; }
 .members span { margin-left: 6px; font-size: 0.8rem; }
 header { flex-wrap: wrap; }
 aside section .room { width: 100%; }

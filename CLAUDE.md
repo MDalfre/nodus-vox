@@ -63,7 +63,9 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 ### Media today: WebRTC in the window (decided to get something usable soon)
 
 - `app/src/share.ts` uses WebView2's WebRTC: capture, H.264, bandwidth control and playback.
-- `app/src/voice.ts`: same idea for voice (Opus, 48 kbps, echo cancellation). Signals start with
+- `app/src/voice.ts`: same idea for voice (Opus, 48 kbps, echo cancellation). `microphone.ts` runs
+  RNNoise (WebAssembly) over the microphone instead of the browser's noise suppression.
+  Open issue: a real user was only heard after Mute + Unmute; a workaround repeats that on connect. Signals start with
   `v-`. Of any two members, the one with the smaller random session makes the offer.
 - The core only carries the handshake: `Command::Signal` / `Event::Signal`, encrypted with the room
   key and addressed to one member. Video goes directly between the two, never through the server.

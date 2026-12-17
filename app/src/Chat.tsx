@@ -15,6 +15,7 @@ type Props = {
   onJoinVoice: (room: string, friends: string[]) => void;
   onLeaveVoice: () => void;
   onToggleMute: () => void;
+  micLevel: () => number;
   onShare: (room: string, friends: string[]) => void;
   onStopSharing: () => void;
   onWatch: (id: string) => void;
@@ -27,6 +28,16 @@ type Props = {
 
 /** "Bob (a1b2c3)" → "Bob". The full form stays in the tooltip. */
 const short = (name: string) => name.replace(/ \([^()]*\)$/, "");
+
+/** Moves while our microphone picks something up. */
+function Level({ read }: { read: () => number }) {
+  const [level, setLevel] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setLevel(read()), 100);
+    return () => clearInterval(timer);
+  }, [read]);
+  return <meter title="Your microphone" min={0} max={1} value={level} />;
+}
 
 export function Chat(props: Props) {
   const { state, share, voice, onSelect, onSay, onAdd, onLeave } = props;
@@ -125,6 +136,7 @@ export function Chat(props: Props) {
             <span>
               Voice: <b>{voice.room}</b>
             </span>
+            <Level read={props.micLevel} />
             <button className={voice.muted ? "tab active" : "tab"} onClick={props.onToggleMute}>
               {voice.muted ? "🔇 Unmute" : "🎤 Mute"}
             </button>

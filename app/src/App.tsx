@@ -97,6 +97,7 @@ export default function App() {
       onJoinVoice={(room, friends) => void voice.join(room, friends)}
       onLeaveVoice={() => voice.leave()}
       onToggleMute={() => voice.toggleMute()}
+      micLevel={() => voice.level()}
       onWatch={(id) => screens.watch(id)}
       onStopWatching={(id) => screens.stopWatching(id)}
       onShare={(room, friends) => screens.start(room, friends)}

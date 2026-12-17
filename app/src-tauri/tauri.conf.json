@@ -13,7 +13,7 @@
   "app": {
     "windows": [{ "title": "NodusV", "width": 900, "height": 640, "minWidth": 640, "minHeight": 480 }],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'",
+      "csp": "default-src 'self'; img-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'",
       "devCsp": null
     }
   },

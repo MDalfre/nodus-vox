@@ -1,5 +1,6 @@
 // One voice channel per room. Everyone in it connects directly to everyone else (full mesh).
 
+import { Microphone, openMicrophone } from "./microphone";
 import { candidates, ICE, SendSignal } from "./rtc";
 
 /**
@@ -28,7 +29,7 @@ export const silent: VoiceState = { muted: false, members: {}, error: "" };
 const MAX_BITRATE = 48_000;
 
 type Member = VoiceMember & { session: string; pc?: RTCPeerConnection; audio?: HTMLAudioElement };
-type Mine = { room: string; session: string; media: MediaStream; audience: Set<string> };
+type Mine = { room: string; session: string; mic: Microphone; audience: Set<string> };
 
 export class Voice {
   private mine?: Mine;
@@ -47,12 +48,10 @@ export class Voice {
     this.joining = true;
     try {
       this.leave();
-      const media = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      media.getAudioTracks().forEach((track) => (track.enabled = !this.muted));
-      this.mine = { room, session: crypto.randomUUID(), media, audience: new Set() };
-      this.error = "";
+      const mic = await openMicrophone();
+      mic.setEnabled(!this.muted);
+      this.mine = { room, session: crypto.randomUUID(), mic, audience: new Set() };
+      this.error = mic.filtered ? "" : "The noise filter could not start; using the basic one.";
       friends.forEach((id) => this.greet(id, "v-join"));
     } catch (e) {
       this.error = `Could not use the microphone: ${(e as Error).message}`;
@@ -66,7 +65,7 @@ export class Voice {
     const mine = this.mine;
     if (!mine) return;
     this.mine = undefined;
-    mine.media.getTracks().forEach((track) => track.stop());
+    mine.mic.stop();
     this.members.forEach((member) => this.disconnect(member));
     mine.audience.forEach((id) =>
       this.signal(mine.room, id, { kind: "v-leave", session: mine.session }),
@@ -78,12 +77,26 @@ export class Voice {
     this.muted = !this.muted;
     const mine = this.mine;
     if (mine) {
-      mine.media.getAudioTracks().forEach((track) => (track.enabled = !this.muted));
+      mine.mic.setEnabled(!this.muted);
       mine.audience.forEach((id) =>
         this.signal(mine.room, id, { kind: "v-mute", session: mine.session, muted: this.muted }),
       );
     }
     this.publish();
+  }
+
+  /** Loudness of our microphone, from 0 to 1. */
+  level() {
+    return this.muted ? 0 : (this.mine?.mic.level() ?? 0);
+  }
+
+  /**
+   * Turns the microphone off and on again. Seen in real use: friends only heard someone after they
+   * pressed Mute and Unmute. The cause is unknown, so this does the same once a friend connects.
+   */
+  private restartMicrophone() {
+    this.mine?.mic.setEnabled(false);
+    setTimeout(() => this.mine?.mic.setEnabled(!this.muted), 200);
   }
 
   friendJoined(room: string, id: string) {
@@ -167,13 +180,17 @@ export class Voice {
     pc.ontrack = (event) => {
       member.audio = new Audio();
       member.audio.srcObject = event.streams[0];
-      void member.audio.play();
+      member.audio.play().catch((e) => {
+        this.error = `Could not play a friend's voice: ${e.message}`;
+        this.publish();
+      });
     };
     pc.onconnectionstatechange = () => {
       member.failed = pc.connectionState === "failed";
+      if (pc.connectionState === "connected") this.restartMicrophone();
       this.publish();
     };
-    mine.media.getTracks().forEach((track) => pc.addTrack(track, mine.media));
+    mine.mic.stream.getTracks().forEach((track) => pc.addTrack(track, mine.mic.stream));
     return pc;
   }
 
