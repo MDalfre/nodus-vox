@@ -84,7 +84,8 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
   - [x] 2.1 Server + rendezvous (clients find each other through the server)
   - [x] 2.2 Circuit relay v2 (fallback through the server)
   - [ ] 2.3 Hole punching with DCUtR: implemented, **pending a test between two real networks** (needs
-        the server on a public machine) ← **next**
+        clients behind two different routers) ← **next**
+        Server deployed on AWS (see `../nodus-vox-server/CLAUDE.md`); relay over the internet works.
   - [ ] 2.4 AutoNAT (postponed: needed only to choose media forwarders)
 - [ ] 3. Rooms via invite link (secret key → topic), locally saved room list, known-peer cache and
       Kademlia DHT as plan B
