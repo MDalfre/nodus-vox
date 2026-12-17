@@ -29,14 +29,16 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 - rust-libp2p for networking, discovery and NAT traversal. Keypair identity, no accounts.
 - Prefer QUIC (UDP), which succeeds more often at hole punching.
 - Hole punching via AutoNAT + identify + relay (circuit relay v2) + DCUtR. No own TURN server.
-- The same binary runs as client or server (`--server-mode`). Server mode provides coordination
-  relay + rendezvous + identify.
-- There will be a "dumb server" in the cloud (an instance of the same binary in server mode, with a
+- The server is a separate project, `../nodus-vox-server` (rendezvous + relay + identify), so that
+  it stays small and free of audio/video dependencies. No workspace: the developer prefers separate
+  simple projects. The contract (protocol version, registration TTL, libp2p version) is kept
+  compatible by hand.
+- There will be a "dumb server" in the cloud (an instance of `nodus-vox-server`, with a
   fixed address) only for bootstrap, rendezvous and hole punching coordination. It **NEVER** relays
   voice or video and stores nothing.
 - The app must not depend on the dumb server: clients save the last seen peers and try to reconnect
   to them directly; the invite link may carry friends' addresses as extra entry points; friends with
-  an open port/IPv6 can also run server mode.
+  an open port/IPv6 can also run the server.
 - When hole punching fails between two friends, media goes through a third reachable friend
   (peer-to-peer media relay), not through the server.
 
@@ -77,12 +79,12 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 ## Roadmap
 
 - [x] 1. P2P text chat (LAN + direct address)
-- [ ] 2. Server mode (relay + rendezvous + identify) + hole punching (AutoNAT + DCUtR), to connect
+- [ ] 2. Server (relay + rendezvous + identify) + hole punching (AutoNAT + DCUtR), to connect
       over the internet without opening router ports ← **in progress**
-  - [x] 2.1 Server mode + rendezvous (clients find each other through the server)
+  - [x] 2.1 Server + rendezvous (clients find each other through the server)
   - [x] 2.2 Circuit relay v2 (fallback through the server)
   - [ ] 2.3 Hole punching with DCUtR ← **next**
-  - [ ] 2.4 AutoNAT (detect whether we are reachable from outside)
+  - [ ] 2.4 AutoNAT (postponed: needed only to choose media forwarders)
 - [ ] 3. Rooms via invite link (secret key → topic), locally saved room list, known-peer cache and
       Kademlia DHT as plan B
 - [ ] 4. Voice between 2 people (cpal + opus + jitter buffer)
@@ -92,12 +94,10 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 
 ## Code status
 
-- `src/main.rs`: command line (`clap`) and dispatch to client or server mode.
+- `src/main.rs`: command line (`clap`).
 - `src/client.rs`: chat loop (`tokio::select!`: keyboard, swarm events, rendezvous timer).
-- `src/server.rs`: rendezvous server loop.
-- `src/behaviour.rs`: `ClientBehaviour` and `ServerBehaviour` structs.
+- `src/behaviour.rs`: `ClientBehaviour` struct.
 - `src/network.rs`: protocol configuration and swarm setup.
-- `src/identity.rs`: saves the server key (`server.key`, ignored by git) so its PeerId is stable.
 - The content published on gossipsub is `8-byte timestamp in nanoseconds + UTF-8 text`. The message
   id is the hash of that content; the timestamp keeps two identical "hi" from being dropped as
   duplicates. All peers must use the same format.
@@ -123,7 +123,8 @@ cargo run -- <room> [friend-multiaddr] [--server <multiaddr>] [--no-mdns] [--rel
 ```
 
 ```powershell
-cargo run -- --server-mode
+# in ../nodus-vox-server
+cargo run
 ```
 
 Default port is 4001; change it with the `PORT` environment variable.

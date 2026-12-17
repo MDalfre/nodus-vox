@@ -25,10 +25,11 @@ $env:PORT="4002"; cargo run -- friends
 
 ### Through a rendezvous server
 
-Start the server (it prints addresses ending in `/p2p/<PeerId>`; the PeerId is kept in `server.key`):
+Start the server, from the separate `nodus-vox-server` project (it prints addresses ending in
+`/p2p/<PeerId>`):
 
 ```powershell
-cargo run -- --server-mode
+cargo run
 ```
 
 Then point each client at it:

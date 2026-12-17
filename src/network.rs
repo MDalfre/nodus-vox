@@ -1,4 +1,4 @@
-//! Everything about setting up the network: protocol configuration and how the swarms are built.
+//! Everything about setting up the network: protocol configuration and how the swarm is built.
 
 use std::{
     collections::hash_map::DefaultHasher,
@@ -12,8 +12,9 @@ use libp2p::{
     rendezvous, swarm::NetworkBehaviour, tcp, yamux,
 };
 
-use crate::behaviour::{ClientBehaviour, ServerBehaviour};
+use crate::behaviour::ClientBehaviour;
 
+// The server (nodus-vox-server) uses the same version and accepts this TTL: keep them compatible.
 const PROTOCOL_VERSION: &str = "/nodusvox/0.1.0";
 /// How long a rendezvous registration lasts without being renewed, in seconds. Short, so that
 /// closed clients disappear quickly (the protocol default minimum is 2 hours).
@@ -38,22 +39,6 @@ pub fn build_client_swarm(use_mdns: bool) -> Result<Swarm<ClientBehaviour>> {
         .with_relay_client(noise::Config::new, yamux::Config::default)?
         .with_behaviour(|keypair, relay| client_behaviour(keypair, relay, use_mdns))?
         // Keeps the connection open even if nobody talks for a while.
-        .with_swarm_config(|c| c.with_idle_connection_timeout(IDLE_TIMEOUT))
-        .build();
-
-    Ok(swarm)
-}
-
-pub fn build_server_swarm(keypair: Keypair) -> Result<Swarm<ServerBehaviour>> {
-    let swarm = SwarmBuilder::with_existing_identity(keypair)
-        .with_tokio()
-        .with_tcp(
-            tcp::Config::default(),
-            noise::Config::new,
-            yamux::Config::default,
-        )?
-        .with_quic()
-        .with_behaviour(server_behaviour)?
         .with_swarm_config(|c| c.with_idle_connection_timeout(IDLE_TIMEOUT))
         .build();
 
@@ -98,27 +83,6 @@ fn client_behaviour(
         mdns: mdns.into(),
         rendezvous: rendezvous::client::Behaviour::new(keypair.clone()),
         relay,
-        identify: identify_behaviour(keypair),
-        ping: ping::Behaviour::default(),
-    })
-}
-
-fn server_behaviour(keypair: &Keypair) -> Result<ServerBehaviour, BuildError> {
-    let config = rendezvous::server::Config::default().with_min_ttl(REGISTRATION_TTL);
-
-    // The relay only carries what the chat needs: the small byte limit keeps voice and video out.
-    let relay_config = relay::Config {
-        max_circuit_duration: Duration::from_secs(60 * 60),
-        max_circuit_bytes: 1024 * 1024,
-        // A full mesh of 10 friends needs up to 9 circuits per peer, in each direction.
-        max_circuits_per_peer: 20,
-        max_circuits: 128,
-        ..Default::default()
-    };
-
-    Ok(ServerBehaviour {
-        rendezvous: rendezvous::server::Behaviour::new(config),
-        relay: relay::Behaviour::new(keypair.public().to_peer_id(), relay_config),
         identify: identify_behaviour(keypair),
         ping: ping::Behaviour::default(),
     })

@@ -1,12 +1,8 @@
-//! NodusVox: P2P chat. The same binary runs as a client or as a rendezvous server.
+//! NodusVox: the P2P chat client. The server lives in the nodus-vox-server project.
 
 mod behaviour;
 mod client;
-mod identity;
 mod network;
-mod server;
-
-use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::Parser;
@@ -18,16 +14,11 @@ use libp2p::{Multiaddr, PeerId};
 #[command(version, about = "100% P2P chat for small groups of friends")]
 struct Cli {
     /// Room to join
-    #[arg(required_unless_present = "server_mode")]
-    room: Option<String>,
+    room: String,
 
     /// Address of a friend to dial directly
     #[arg(value_parser = parse_address)]
     friend: Option<Multiaddr>,
-
-    /// Run as a rendezvous server instead of a chat client
-    #[arg(long, conflicts_with_all = ["room", "friend", "server", "no_mdns", "relay_only"])]
-    server_mode: bool,
 
     /// Rendezvous server address, ending in /p2p/<PeerId>
     #[arg(long, value_name = "MULTIADDR", value_parser = parse_address)]
@@ -40,10 +31,6 @@ struct Cli {
     /// Test option: only connect to peers through the server's relay
     #[arg(long, requires = "server")]
     relay_only: bool,
-
-    /// Where the server keeps its identity (server mode only)
-    #[arg(long, default_value = "server.key")]
-    key_file: PathBuf,
 
     /// UDP (QUIC) and TCP port to listen on
     #[arg(long, env = "PORT", default_value_t = 4001)]
@@ -68,21 +55,15 @@ fn parse_address(text: &str) -> Result<Multiaddr, String> {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    match cli.room {
-        Some(room) => {
-            let options = client::Options {
-                room,
-                friend: cli.friend,
-                server: cli.server,
-                mdns: !cli.no_mdns && !cli.relay_only,
-                relay_only: cli.relay_only,
-                port: cli.port,
-            };
-            client::run(options).await
-        }
-        // clap guarantees that no room means `--server-mode`.
-        None => server::run(cli.port, &cli.key_file).await,
-    }
+    let options = client::Options {
+        room: cli.room,
+        friend: cli.friend,
+        server: cli.server,
+        mdns: !cli.no_mdns && !cli.relay_only,
+        relay_only: cli.relay_only,
+        port: cli.port,
+    };
+    client::run(options).await
 }
 
 /// The last 6 characters of the PeerId, to tell who is who on screen.
