@@ -25,8 +25,9 @@ From then on, just open the app: it joins all your saved rooms.
 cargo run
 ```
 
-In the chat, `/room <name>` chooses where you type and `/rooms` lists them. `cargo run -- rooms`
-shows the invite codes again, and `cargo run -- leave <name>` removes a room.
+In the chat, `/room <name>` chooses where you type and `/rooms` lists them. `/create <name>`,
+`/join <invite> [name]` and `/leave <name>` manage rooms without restarting. `cargo run -- rooms`
+shows the invite codes again.
 
 Only people with the code can read the chat: messages are encrypted with the room key, which the
 server never sees.

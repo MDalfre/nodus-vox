@@ -1,4 +1,4 @@
-//! Client mode: the chat itself.
+//! The running node: owns the network and reacts to commands, network events and a timer.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -16,12 +16,15 @@ use libp2p::{
     ping, relay, rendezvous,
     swarm::{ConnectionId, SwarmEvent, dial_opts::DialOpts},
 };
-use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::{
+use super::{
+    api::{Command, Discovery, Event, Friend, short_id},
     behaviour::{ClientBehaviour, ClientBehaviourEvent},
-    message::{Content, MAX_NICK_CHARS, Message, RoomCipher, valid_nick},
-    network, short_id,
+    invite::Invite,
+    message::{Content, MAX_NICK_CHARS, Message, valid_nick},
+    network,
+    room::Room,
     store::{KnownPeer, Profile, SavedRoom, Store},
 };
 
@@ -32,10 +35,8 @@ const RENDEZVOUS_INTERVAL: Duration = Duration::from_secs(15);
 /// away can leave the other side, which may not have the direct one yet, with no connection at all.
 const RELAY_GRACE: Duration = Duration::from_secs(5);
 
-pub struct Options {
-    /// Room to type into at the start (default: the first one).
-    pub current: Option<String>,
-    pub nick: Option<String>,
+pub struct Config {
+    pub nick: String,
     /// Overrides the server of every room.
     pub server: Option<Multiaddr>,
     pub friend: Option<Multiaddr>,
@@ -45,50 +46,18 @@ pub struct Options {
     pub port: u16,
 }
 
+/// What an adapter holds. Dropping `commands` shuts the node down.
+pub struct Node {
+    pub id: PeerId,
+    pub commands: UnboundedSender<Command>,
+    pub events: UnboundedReceiver<Event>,
+}
+
 struct Server {
     id: PeerId,
     address: Multiaddr,
     /// The "listener" that represents our reservation on the server's relay.
     relay_listener: Option<ListenerId>,
-}
-
-/// A room we are in.
-struct Room {
-    name: String,
-    topic: gossipsub::IdentTopic,
-    namespace: rendezvous::Namespace,
-    cipher: RoomCipher,
-    /// Where this room meets, if anywhere besides the local network.
-    server: Option<PeerId>,
-    /// Only used to print "registered" once per connection.
-    registered: bool,
-    /// Nicknames of the friends who have said something (or hello).
-    nicks: HashMap<PeerId, String>,
-}
-
-impl Room {
-    fn new(saved: &SavedRoom, server: Option<PeerId>) -> Result<Self> {
-        let invite = saved.invite()?;
-        let topic = invite.topic();
-        Ok(Self {
-            name: saved.name.clone(),
-            namespace: rendezvous::Namespace::new(topic.clone())
-                .context("room topic is too long")?,
-            topic: gossipsub::IdentTopic::new(topic),
-            cipher: RoomCipher::new(invite.key),
-            server,
-            registered: false,
-            nicks: HashMap::new(),
-        })
-    }
-
-    /// "Nick (short id)": nicknames are chosen freely, the id tells apart two equal ones.
-    fn name_of(&self, peer: &PeerId) -> String {
-        match self.nicks.get(peer) {
-            Some(nick) => format!("{nick} ({})", short_id(peer)),
-            None => short_id(peer),
-        }
-    }
 }
 
 /// One open connection to a friend.
@@ -98,14 +67,13 @@ struct Link {
     since: Instant,
 }
 
-/// The client state. An `impl` block gives it methods, like a Kotlin class.
-struct Client {
+/// The node state. An `impl` block gives it methods, like a Kotlin class.
+struct Worker {
     swarm: Swarm<ClientBehaviour>,
     rooms: Vec<Room>,
-    /// Index in `rooms` of the one we are typing into.
-    current: usize,
     servers: Vec<Server>,
     nick: String,
+    server_override: Option<Multiaddr>,
     relay_first: bool,
     /// Open connections, to know when a relayed one is no longer needed.
     links: HashMap<ConnectionId, Link>,
@@ -113,164 +81,202 @@ struct Client {
     addresses: HashMap<PeerId, Vec<Multiaddr>>,
     store: Store,
     profile: Profile,
+    events: UnboundedSender<Event>,
 }
 
-pub async fn run(options: Options, store: Store, mut profile: Profile) -> Result<()> {
-    let mut keyboard = BufReader::new(tokio::io::stdin()).lines();
-    // Asked before going online, so that nobody sees us without a name.
-    let nick = match options.nick.as_deref().or(profile.nick.as_deref()) {
-        Some(nick) => valid_nick(nick)
-            .with_context(|| format!("the nickname needs 1 to {MAX_NICK_CHARS} characters"))?,
-        None => ask_nick(&mut keyboard).await?,
-    };
+/// Goes online, enters every saved room and keeps running in a background task (a coroutine).
+pub fn start(config: Config, store: Store, mut profile: Profile) -> Result<Node> {
+    let nick = valid_nick(&config.nick)
+        .with_context(|| format!("the nickname needs 1 to {MAX_NICK_CHARS} characters"))?;
     if profile.nick.as_ref() != Some(&nick) {
         profile.nick = Some(nick.clone());
         store.save(&profile)?;
     }
 
-    let mut client = Client::new(&options, store, profile, nick)?;
-    println!("My PeerId: {}", client.swarm.local_peer_id());
+    let mut swarm = network::build_client_swarm(store.identity()?, config.mdns, config.hole_punch)?;
+    network::listen(&mut swarm, config.port)?;
+    let id = *swarm.local_peer_id();
 
-    if let Some(address) = options.friend {
-        println!("Connecting to {address}...");
-        client.swarm.dial(address)?;
+    let (commands, command_receiver) = unbounded_channel();
+    let (event_sender, events) = unbounded_channel();
+    let mut worker = Worker {
+        swarm,
+        rooms: Vec::new(),
+        servers: Vec::new(),
+        nick,
+        server_override: config.server,
+        relay_first: config.relay_first,
+        links: HashMap::new(),
+        addresses: HashMap::new(),
+        store,
+        profile,
+        events: event_sender,
+    };
+    for saved in worker.profile.rooms.clone() {
+        worker.enter(&saved, false)?;
     }
+    if let Some(address) = config.friend {
+        worker.swarm.dial(address)?;
+    }
+    tokio::spawn(worker.run(command_receiver));
 
-    println!(
-        "You are {}. Type and press Enter (/help for commands, Ctrl+C quits).",
-        client.nick
-    );
-    client.show_rooms();
-    // The first tick fires immediately, which connects us to the server.
-    let mut timer = tokio::time::interval(RENDEZVOUS_INTERVAL);
+    Ok(Node {
+        id,
+        commands,
+        events,
+    })
+}
 
-    loop {
-        // Waits for whatever happens first: a typed line, a network event or the timer.
-        tokio::select! {
-            line = keyboard.next_line() => {
-                match line? {
-                    Some(text) => client.typed(text.trim()),
-                    None => break, // input was closed
+impl Worker {
+    async fn run(mut self, mut commands: UnboundedReceiver<Command>) {
+        // The first tick fires immediately, which connects us to the server.
+        let mut timer = tokio::time::interval(RENDEZVOUS_INTERVAL);
+        loop {
+            // Waits for whatever happens first: a command, a network event or the timer.
+            tokio::select! {
+                command = commands.recv() => match command {
+                    Some(command) => self.handle_command(command),
+                    None => break, // the adapter is gone
+                },
+                event = self.swarm.select_next_some() => self.handle_event(event),
+                _ = timer.tick() => {
+                    self.drop_redundant_relays();
+                    self.dial_known_peers();
+                    self.refresh_rendezvous();
+                    self.search_dht();
                 }
             }
-            event = client.swarm.select_next_some() => client.handle_event(event),
-            _ = timer.tick() => {
-                client.drop_redundant_relays();
-                client.dial_known_peers();
-                client.refresh_rendezvous();
-                client.search_dht();
-            }
         }
     }
 
-    Ok(())
-}
-
-async fn ask_nick(keyboard: &mut Lines<BufReader<Stdin>>) -> Result<String> {
-    loop {
-        println!("Your nickname:");
-        let line = keyboard.next_line().await?.context("no nickname given")?;
-        match valid_nick(&line) {
-            Some(nick) => return Ok(nick),
-            None => println!("Use 1 to {MAX_NICK_CHARS} characters."),
-        }
+    fn emit(&self, event: Event) {
+        // Fails only if the adapter stopped listening, and then there is nobody to tell.
+        let _ = self.events.send(event);
     }
-}
 
-impl Client {
-    fn new(options: &Options, store: Store, profile: Profile, nick: String) -> Result<Self> {
-        let mut servers: Vec<Server> = Vec::new();
-        let mut rooms = Vec::new();
+    fn warn(&self, warning: String) {
+        self.emit(Event::Warning(warning));
+    }
 
-        for saved in &profile.rooms {
-            let address = match &options.server {
-                Some(address) => Some(address.clone()),
-                None => saved.invite()?.server,
-            };
-            let server = address
-                .map(|address| {
-                    let id = address
-                        .iter()
-                        .find_map(|part| match part {
-                            Protocol::P2p(id) => Some(id),
-                            _ => None,
-                        })
-                        .context("the server address must end in /p2p/<PeerId>")?;
-                    // Rooms often share a server: keep it only once.
-                    if !servers.iter().any(|server| server.id == id) {
-                        servers.push(Server {
-                            id,
-                            address,
-                            relay_listener: None,
-                        });
-                    }
-                    anyhow::Ok(id)
-                })
-                .transpose()?;
-            rooms.push(Room::new(saved, server)?);
-        }
-
-        let current = match &options.current {
-            Some(name) => rooms
-                .iter()
-                .position(|room| room.name == *name)
-                .unwrap_or(0),
-            None => 0,
+    /// Starts taking part in a saved room.
+    fn enter(&mut self, saved: &SavedRoom, new: bool) -> Result<()> {
+        let invite = saved.invite()?;
+        let server = match self.server_override.clone().or(invite.server.clone()) {
+            Some(address) => Some(self.add_server(address)?),
+            None => None,
         };
-
-        let mut swarm =
-            network::build_client_swarm(store.identity()?, options.mdns, options.hole_punch)?;
-        for room in &rooms {
-            swarm.behaviour_mut().gossipsub.subscribe(&room.topic)?;
-        }
-        network::listen(&mut swarm, options.port)?;
-
-        Ok(Self {
-            swarm,
-            rooms,
-            current,
-            servers,
-            nick,
-            relay_first: options.relay_first,
-            links: HashMap::new(),
-            addresses: HashMap::new(),
-            store,
-            profile,
-        })
+        let room = Room::new(saved.name.clone(), &invite, server)?;
+        self.swarm
+            .behaviour_mut()
+            .gossipsub
+            .subscribe(&room.topic)?;
+        self.rooms.push(room);
+        self.emit(Event::RoomJoined {
+            room: saved.name.clone(),
+            invite,
+            new,
+        });
+        Ok(())
     }
 
-    /// A line from the keyboard: a command or a message to the current room.
-    fn typed(&mut self, line: &str) {
-        match line.split_once(' ').unwrap_or((line, "")) {
-            ("", _) => {}
-            ("/help", _) => println!(
-                "/rooms          list your rooms\n\
-                 /room <name>    type into another room\n\
-                 To create, join or leave rooms, quit and use `nodusvox --help`."
-            ),
-            ("/rooms", _) => self.show_rooms(),
-            ("/room", name) => match self.rooms.iter().position(|r| r.name == name.trim()) {
-                Some(index) => {
-                    self.current = index;
-                    println!("Now typing into \"{}\"", self.rooms[index].name);
-                }
-                None => println!("No room called \"{}\"", name.trim()),
-            },
-            (command, _) if command.starts_with('/') => println!("Unknown command: {command}"),
-            _ => match self.publish(self.current, Content::Text(line.to_string())) {
-                Ok(()) => {}
-                Err(gossipsub::PublishError::NoPeersSubscribedToTopic) => {
-                    println!("(nobody in the room yet, message not sent)");
-                }
-                Err(error) => println!("Failed to send: {error}"),
-            },
+    /// Rooms often share a server: each one is kept only once.
+    fn add_server(&mut self, address: Multiaddr) -> Result<PeerId> {
+        let id = address
+            .iter()
+            .find_map(|part| match part {
+                Protocol::P2p(id) => Some(id),
+                _ => None,
+            })
+            .context("the server address must end in /p2p/<PeerId>")?;
+        if !self.servers.iter().any(|server| server.id == id) {
+            self.servers.push(Server {
+                id,
+                address,
+                relay_listener: None,
+            });
+        }
+        Ok(id)
+    }
+
+    fn handle_command(&mut self, command: Command) {
+        let result = match command {
+            Command::Say { room, text } => {
+                self.say(room, text);
+                Ok(())
+            }
+            Command::CreateRoom { name } => self.create(name),
+            Command::Join { invite, name } => self.join(&invite, name),
+            Command::Leave { room } => self.leave(&room),
+        };
+        if let Err(error) = result {
+            self.warn(format!("{error:#}"));
         }
     }
 
-    fn show_rooms(&self) {
-        for (index, room) in self.rooms.iter().enumerate() {
-            let marker = if index == self.current { ">" } else { " " };
-            println!("{marker} {} ({} online)", room.name, room.nicks.len());
+    fn create(&mut self, name: String) -> Result<()> {
+        let server = self.server_override.clone();
+        let (name, invite) = self.profile.create_room(name, server)?;
+        self.store.save(&self.profile)?;
+        let saved = SavedRoom {
+            name,
+            invite: invite.to_string(),
+        };
+        self.enter(&saved, true)?;
+        self.refresh_rendezvous();
+        Ok(())
+    }
+
+    fn join(&mut self, invite: &Invite, name: Option<String>) -> Result<()> {
+        let topic = gossipsub::IdentTopic::new(invite.topic()).hash();
+        if let Some(index) = self.room_with_topic(&topic) {
+            anyhow::bail!("you are already in that room: {}", self.rooms[index].name);
+        }
+        let name = self.profile.add_room(name, invite)?;
+        self.store.save(&self.profile)?;
+        let saved = SavedRoom {
+            name,
+            invite: invite.to_string(),
+        };
+        self.enter(&saved, false)?;
+        self.refresh_rendezvous();
+        Ok(())
+    }
+
+    fn leave(&mut self, name: &str) -> Result<()> {
+        let index = self
+            .rooms
+            .iter()
+            .position(|room| room.name == name)
+            .with_context(|| format!("you have no room called \"{name}\""))?;
+        let room = self.rooms.remove(index);
+        let behaviour = self.swarm.behaviour_mut();
+        behaviour.gossipsub.unsubscribe(&room.topic);
+        behaviour
+            .kad
+            .stop_providing(&kad::RecordKey::new(&room.topic.to_string()));
+        if let Some(server) = room.server {
+            behaviour.rendezvous.unregister(room.namespace, server);
+        }
+        self.profile.remove_room(name);
+        self.store.save(&self.profile)?;
+        self.emit(Event::RoomLeft { room: room.name });
+        Ok(())
+    }
+
+    fn say(&mut self, room: String, text: String) {
+        let result = match self.rooms.iter().position(|r| r.name == room) {
+            Some(index) => self
+                .publish(index, Content::Text(text))
+                .map_err(|error| match error {
+                    gossipsub::PublishError::NoPeersSubscribedToTopic => {
+                        "nobody in the room yet".to_string()
+                    }
+                    other => other.to_string(),
+                }),
+            None => Err("no such room".to_string()),
+        };
+        if let Err(reason) = result {
+            self.emit(Event::NotSent { room, reason });
         }
     }
 
@@ -281,7 +287,7 @@ impl Client {
             content,
         };
         let Some(payload) = room.cipher.seal(&message) else {
-            println!("Could not encrypt the message");
+            self.warn("could not encrypt the message".to_string());
             return Ok(());
         };
         self.swarm
@@ -301,24 +307,41 @@ impl Client {
         let Some(index) = self.room_with_topic(topic) else {
             return;
         };
-        // The room name is only worth showing when there is more than one.
-        let label = if self.rooms.len() > 1 {
-            format!("#{} ", self.rooms[index].name)
-        } else {
-            String::new()
-        };
         let room = &mut self.rooms[index];
         // Ignores whatever was not encrypted with the room key.
         let Some(message) = room.cipher.open(payload) else {
             return;
         };
-        if room.nicks.insert(author, message.nick).is_none() {
-            println!("{label}* {} is in the room", room.name_of(&author));
+        let is_new = room.nicks.insert(author, message.nick.clone()).is_none();
+        let name = room.name.clone();
+        let from = Friend {
+            id: author,
+            nick: message.nick,
+        };
+        if is_new {
+            self.emit(Event::FriendJoined {
+                room: name.clone(),
+                friend: from.clone(),
+            });
         }
         if let Content::Text(text) = message.content {
-            println!("{label}[{}] {text}", room.name_of(&author));
+            self.emit(Event::Message {
+                room: name,
+                from,
+                text,
+            });
         }
         self.remember(author);
+    }
+
+    fn friend_left(&mut self, room: usize, peer: PeerId) {
+        let room = &mut self.rooms[room];
+        let Some(friend) = room.friend(peer) else {
+            return;
+        };
+        room.nicks.remove(&peer);
+        let name = room.name.clone();
+        self.emit(Event::FriendLeft { room: name, friend });
     }
 
     /// Keeps a connection address that works from our side.
@@ -359,7 +382,7 @@ impl Client {
         if self.profile.remember_peer(known)
             && let Err(error) = self.store.save(&self.profile)
         {
-            println!("Could not save the profile: {error}");
+            self.warn(format!("could not save the profile: {error}"));
         }
     }
 
@@ -414,7 +437,10 @@ impl Client {
             }
             // No addresses here: the `kad` behaviour supplies the ones it learned.
             if self.swarm.dial(DialOpts::peer_id(peer).build()).is_ok() {
-                println!("DHT: found {}", short_id(&peer));
+                self.emit(Event::Discovered {
+                    peer,
+                    via: Discovery::Dht,
+                });
             }
         }
     }
@@ -452,7 +478,11 @@ impl Client {
             ) {
                 // No address to publish yet: the next call, or the next tick, will register.
                 Ok(()) | Err(rendezvous::client::RegisterError::NoExternalAddresses) => {}
-                Err(error) => println!("Could not register: {error}"),
+                Err(error) => {
+                    let _ = self
+                        .events
+                        .send(Event::Warning(format!("could not register: {error}")));
+                }
             }
             rendezvous.discover(Some(room.namespace.clone()), None, None, server);
         }
@@ -468,7 +498,11 @@ impl Client {
             let circuit = server.address.clone().with(Protocol::P2pCircuit);
             match self.swarm.listen_on(circuit) {
                 Ok(listener) => server.relay_listener = Some(listener),
-                Err(error) => println!("Could not use the relay: {error}"),
+                Err(error) => {
+                    let _ = self
+                        .events
+                        .send(Event::Warning(format!("could not use the relay: {error}")));
+                }
             }
         }
     }
@@ -498,7 +532,9 @@ impl Client {
                 // Relay addresses are published by the relay protocol itself. Direct ones we
                 // publish on the rendezvous server here.
                 if !is_relayed(&address) {
-                    println!("Listening on {address}/p2p/{}", self.swarm.local_peer_id());
+                    self.emit(Event::Listening {
+                        address: address.clone(),
+                    });
                     if !self.relay_first && !is_loopback(&address) {
                         self.swarm.add_external_address(address);
                     }
@@ -510,7 +546,7 @@ impl Client {
                 ..
             } => {
                 if let Err(error) = reason {
-                    println!("Stopped listening: {error}");
+                    self.warn(format!("stopped listening: {error}"));
                 }
                 // Lost the reservation: forget it, so that we ask again later.
                 for server in &mut self.servers {
@@ -525,16 +561,11 @@ impl Client {
                 endpoint,
                 ..
             } => {
-                let kind = if endpoint.is_relayed() {
-                    "relayed"
-                } else {
-                    "direct"
-                };
-                println!(
-                    "Connection opened with {} ({kind}) via {}",
-                    short_id(&peer_id),
-                    endpoint.get_remote_address()
-                );
+                self.emit(Event::Connected {
+                    peer: peer_id,
+                    relayed: endpoint.is_relayed(),
+                    address: endpoint.get_remote_address().clone(),
+                });
                 // An address we dialed successfully is worth remembering.
                 if endpoint.is_dialer() {
                     self.add_address(peer_id, endpoint.get_remote_address().clone());
@@ -552,20 +583,17 @@ impl Client {
                 num_established,
                 ..
             } => {
-                println!(
-                    "Connection closed with {} ({num_established} left)",
-                    short_id(&peer_id)
-                );
+                self.emit(Event::Disconnected {
+                    peer: peer_id,
+                    remaining: num_established,
+                });
                 self.links.remove(&connection_id);
                 if num_established == 0 {
-                    for room in &mut self.rooms {
-                        if room.server == Some(peer_id) {
-                            room.registered = false;
+                    for index in 0..self.rooms.len() {
+                        if self.rooms[index].server == Some(peer_id) {
+                            self.rooms[index].registered = false;
                         }
-                        if room.nicks.contains_key(&peer_id) {
-                            println!("* {} left {}", room.name_of(&peer_id), room.name);
-                            room.nicks.remove(&peer_id);
-                        }
+                        self.friend_left(index, peer_id);
                     }
                 }
             }
@@ -573,11 +601,11 @@ impl Client {
                 // Remembered friends are often just offline: not worth a line every 15 s.
                 if !peer_id.is_some_and(|peer| self.is_known(&peer)) {
                     let who = peer_id.map_or_else(|| "?".to_string(), |p| short_id(&p));
-                    println!("Failed to connect to {who}: {error}");
+                    self.warn(format!("failed to connect to {who}: {error}"));
                 }
             }
             SwarmEvent::IncomingConnectionError { error, .. } => {
-                println!("Incoming connection failed: {error}");
+                self.warn(format!("incoming connection failed: {error}"));
             }
             SwarmEvent::Behaviour(event) => self.handle_protocol_event(event),
             // Other events don't matter for now.
@@ -588,8 +616,11 @@ impl Client {
     fn handle_protocol_event(&mut self, event: ClientBehaviourEvent) {
         match event {
             ClientBehaviourEvent::Mdns(mdns::Event::Discovered(peers)) => {
-                for (peer, address) in peers {
-                    println!("mDNS: found {} at {address}", short_id(&peer));
+                for (peer, _) in peers {
+                    self.emit(Event::Discovered {
+                        peer,
+                        via: Discovery::LocalNetwork,
+                    });
                     self.swarm
                         .behaviour_mut()
                         .gossipsub
@@ -635,19 +666,16 @@ impl Client {
                 renewal: false,
                 ..
             }) => {
-                println!("Reachable through the server's relay");
+                self.emit(Event::RelayReady);
                 self.refresh_rendezvous();
             }
             ClientBehaviourEvent::Dcutr(dcutr::Event {
                 remote_peer_id,
                 result,
-            }) => match result {
-                Ok(_) => println!("Hole punch with {} succeeded", short_id(&remote_peer_id)),
-                Err(error) => println!(
-                    "Hole punch with {} failed, staying on the relay: {error}",
-                    short_id(&remote_peer_id)
-                ),
-            },
+            }) => self.emit(Event::HolePunch {
+                peer: remote_peer_id,
+                error: result.err().map(|error| error.to_string()),
+            }),
             ClientBehaviourEvent::Kad(kad::Event::OutboundQueryProgressed {
                 result:
                     kad::QueryResult::GetProviders(Ok(kad::GetProvidersOk::FoundProviders {
@@ -662,7 +690,12 @@ impl Client {
                 if let Some(room) = self.room_with_topic(&topic)
                     && let Err(error) = self.publish(room, Content::Hello)
                 {
-                    println!("Could not say hello: {error}");
+                    self.warn(format!("could not say hello: {error}"));
+                }
+            }
+            ClientBehaviourEvent::Gossipsub(gossipsub::Event::Unsubscribed { peer_id, topic }) => {
+                if let Some(room) = self.room_with_topic(&topic) {
+                    self.friend_left(room, peer_id);
                 }
             }
             ClientBehaviourEvent::Gossipsub(gossipsub::Event::Message { message, .. }) => {
@@ -676,7 +709,10 @@ impl Client {
                 result: Ok(rtt),
                 ..
             }) if rtt > SLOW_PING => {
-                println!("High ping with {}: {} ms", short_id(&peer), rtt.as_millis());
+                self.emit(Event::SlowPing {
+                    peer,
+                    millis: rtt.as_millis(),
+                });
             }
             _ => {}
         }
@@ -689,7 +725,8 @@ impl Client {
                     && !room.registered
                 {
                     room.registered = true;
-                    println!("Registered on the server: {}", room.name);
+                    let room = room.name.clone();
+                    self.emit(Event::Registered { room });
                 }
             }
             rendezvous::client::Event::Discovered { registrations, .. } => {
@@ -714,15 +751,18 @@ impl Client {
                     let dial = DialOpts::peer_id(peer).addresses(addresses).build();
                     // Fails if we are already dialing (found through another room).
                     if self.swarm.dial(dial).is_ok() {
-                        println!("Rendezvous: found {}", short_id(&peer));
+                        self.emit(Event::Discovered {
+                            peer,
+                            via: Discovery::Server,
+                        });
                     }
                 }
             }
             rendezvous::client::Event::RegisterFailed { error, .. } => {
-                println!("The server refused our registration: {error:?}");
+                self.warn(format!("the server refused our registration: {error:?}"));
             }
             rendezvous::client::Event::DiscoverFailed { error, .. } => {
-                println!("The server could not list the room: {error:?}");
+                self.warn(format!("the server could not list the room: {error:?}"));
             }
             rendezvous::client::Event::Expired { .. } => {}
         }

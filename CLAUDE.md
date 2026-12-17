@@ -94,8 +94,9 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
   - [x] 3.3 Known-peer cache: reconnects to friends without any server
   - [x] 3.4 Private Kademlia DHT (`/nodusvox/kad/1.0.0`), not the public IPFS one: joining that would
         publish the users' IPs to strangers
-- [ ] 3.5 Split the network core from the terminal (commands in, events out), then a simple Tauri UI
-      (moved ahead of voice to have something to show friends) ← **next**
+- [ ] 3.5 A first UI (moved ahead of voice to have something to show friends)
+  - [x] 3.5.1 Core split from the terminal (commands in, events out)
+  - [ ] 3.5.2 Simple Tauri window, in its own folder, depending on this library ← **next**
 - [ ] 4. Voice between 2 people (cpal + opus + jitter buffer)
 - [ ] 5. Mesh voice with the whole group
 - [ ] 6. Screen sharing: capture + single encode (NVENC) + forwarding tree + simulcast
@@ -103,16 +104,22 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 
 ## Code status
 
-- `src/main.rs`: command line (`clap`).
-- `src/client.rs`: chat loop (`tokio::select!`: keyboard, swarm events, rendezvous timer).
-- `src/invite.rs`: invite code (key + server) and room topic (`nodusvox/room/<sha256 of the key>`).
-- `src/message.rs`: messages (hello or text, with the sender's nickname), XChaCha20-Poly1305.
-- `src/store.rs`: profile folder (`%APPDATA%\nodusvox`, or `--profile` / `NODUSVOX_HOME`) with
+The crate is a library (`src/lib.rs`, `src/core/`) with thin adapters on top. The core never prints
+or reads the keyboard: adapters send `Command`s and receive `Event`s over channels (`core/api.rs`).
+No ports/traits: the two enums are the contract. `core/mod.rs` lists all an adapter can see.
+
+- `src/main.rs`: command line (`clap`). `src/terminal.rs`: terminal adapter.
+- `core/node.rs`: the running node, a background task (`tokio::select!`: commands, swarm events,
+  rendezvous timer). `core::start` returns the channel ends.
+- `core/room.rs`: state of a room we are in.
+- `core/invite.rs`: invite code (key + server) and room topic (`nodusvox/room/<sha256 of the key>`).
+- `core/message.rs`: messages (hello or text, with the sender's nickname), XChaCha20-Poly1305.
+- `core/store.rs`: profile folder (`%APPDATA%\nodusvox`, or `--profile` / `NODUSVOX_HOME`) with
   `identity.key` and `profile.json` (nick, rooms with their invite codes: secrets).
 - Finding friends, in order of independence: mDNS (LAN), cached addresses, private DHT (needs one
   connected friend), rendezvous server.
-- `src/behaviour.rs`: `ClientBehaviour` struct.
-- `src/network.rs`: protocol configuration and swarm setup.
+- `core/behaviour.rs`: `ClientBehaviour` struct.
+- `core/network.rs`: protocol configuration and swarm setup.
 - The content published on gossipsub is `24-byte random nonce + encrypted message`. The message id
   is the hash of that content; the random nonce keeps two identical "hi" from being dropped. The
   server and relay only ever see the topic hash and ciphertext.

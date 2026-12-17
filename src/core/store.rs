@@ -7,10 +7,10 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use libp2p::identity::Keypair;
+use libp2p::{Multiaddr, identity::Keypair};
 use serde::{Deserialize, Serialize};
 
-use crate::{identity, invite::Invite};
+use super::{identity, invite::Invite};
 
 /// How many friends we remember, most recently seen first.
 const MAX_KNOWN_PEERS: usize = 32;
@@ -80,6 +80,22 @@ impl Profile {
             None => self.rooms.push(room),
         }
         Ok(name)
+    }
+
+    /// A new room with a random key. Without a server, it uses the one of a room we already have.
+    pub fn create_room(
+        &mut self,
+        name: String,
+        server: Option<Multiaddr>,
+    ) -> Result<(String, Invite)> {
+        let server = server.or_else(|| {
+            self.rooms
+                .iter()
+                .find_map(|room| room.invite().ok()?.server)
+        });
+        let invite = Invite::generate(server)?;
+        let name = self.add_room(Some(name), &invite)?;
+        Ok((name, invite))
     }
 
     /// Puts the friend at the front of the list. `false` if nothing changed.

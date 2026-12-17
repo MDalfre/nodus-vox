@@ -12,7 +12,7 @@ use libp2p::{
     noise, ping, relay, rendezvous, swarm::NetworkBehaviour, tcp, yamux,
 };
 
-use crate::behaviour::ClientBehaviour;
+use super::behaviour::ClientBehaviour;
 
 // The server (nodus-vox-server) uses the same version and accepts this TTL: keep them compatible.
 const PROTOCOL_VERSION: &str = "/nodusvox/0.1.0";

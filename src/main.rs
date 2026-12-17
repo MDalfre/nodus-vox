@@ -1,24 +1,13 @@
-//! NodusVox: the P2P chat client. The server lives in the nodus-vox-server project.
+//! The `nodusvox` command line. It reads the arguments and hands over to the terminal adapter.
 
-mod behaviour;
-mod client;
-mod identity;
-mod invite;
-mod message;
-mod network;
-mod store;
+mod terminal;
 
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
-use libp2p::{Multiaddr, PeerId};
-
-use crate::{
-    invite::Invite,
-    message::{MAX_NICK_CHARS, valid_nick},
-    store::Store,
-};
+use libp2p::Multiaddr;
+use nodus_vox::core::{self, Config, Invite, MAX_NICK_CHARS, Store, valid_nick};
 
 // Command line arguments. `clap` builds the parser and `--help` from these types.
 // (A `//` comment: a `///` one would become the `--help` description.)
@@ -121,18 +110,10 @@ async fn main() -> Result<()> {
     let current = match cli.command {
         None => None,
         Some(Command::Create { name }) => {
-            // Without --server, reuse the one of a room we already have.
-            let server = chat.server.or_else(|| {
-                profile
-                    .rooms
-                    .iter()
-                    .find_map(|room| room.invite().ok()?.server)
-            });
-            if server.is_none() {
+            let (name, invite) = profile.create_room(room_name(&name)?, chat.server)?;
+            if invite.server.is_none() {
                 println!("No --server given: this room only works on the local network.\n");
             }
-            let invite = Invite::generate(server)?;
-            let name = profile.add_room(Some(room_name(&name)?), &invite)?;
             store.save(&profile)?;
             println!("Room \"{name}\" saved. Invite code for your friends:\n\n{invite}");
             return Ok(());
@@ -164,9 +145,14 @@ async fn main() -> Result<()> {
         bail!("no rooms yet: use `nodusvox create <name>` or `nodusvox join <invite>`");
     }
 
-    let options = client::Options {
-        current,
-        nick: chat.nick,
+    let mut keyboard = terminal::keyboard();
+    // Asked before going online, so that nobody sees us without a name.
+    let nick = match chat.nick.or_else(|| profile.nick.clone()) {
+        Some(nick) => nick,
+        None => terminal::ask_nick(&mut keyboard).await?,
+    };
+    let config = Config {
+        nick,
         server: chat.server,
         friend: chat.friend,
         mdns: !chat.no_mdns && !chat.relay_first,
@@ -174,11 +160,6 @@ async fn main() -> Result<()> {
         hole_punch: !chat.no_hole_punch,
         port: chat.port,
     };
-    client::run(options, store, profile).await
-}
-
-/// The last 6 characters of the PeerId, to tell who is who on screen.
-fn short_id(peer: &PeerId) -> String {
-    let id = peer.to_base58();
-    id[id.len().saturating_sub(6)..].to_string()
+    let node = core::start(config, store, profile)?;
+    terminal::run(node, keyboard, current).await
 }
