@@ -96,7 +96,7 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
         publish the users' IPs to strangers
 - [ ] 3.5 A first UI (moved ahead of voice to have something to show friends)
   - [x] 3.5.1 Core split from the terminal (commands in, events out)
-  - [ ] 3.5.2 Simple Tauri window, in its own folder, depending on this library ← **next**
+  - [x] 3.5.2 Simple Tauri window in `../nodus-vox-app`, depending on this library
 - [ ] 4. Voice between 2 people (cpal + opus + jitter buffer)
 - [ ] 5. Mesh voice with the whole group
 - [ ] 6. Screen sharing: capture + single encode (NVENC) + forwarding tree + simulcast
@@ -171,9 +171,8 @@ cargo run
 
 Default port is 4001; change it with the `PORT` environment variable.
 
-## First UI (requested by the developer)
+## Desktop window
 
-The user just runs the client and a window asks for the basics: server (IP), room and nickname. A
-plain room name would lose the room secret, so the room field should take an invite code, with a
-"create room" button. A server given only by IP can be dialed without its PeerId (messages are
-end-to-end encrypted anyway).
+`../nodus-vox-app` (Tauri + React) is the adapter friends use. Changing `Command` or `Event` here
+means updating it too (`src-tauri/src/events.rs`). The server field takes just an IP
+(`core::parse_server`): the PeerId is learned on the first connection.
