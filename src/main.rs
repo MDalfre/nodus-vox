@@ -28,9 +28,13 @@ struct Cli {
     #[arg(long)]
     no_mdns: bool,
 
-    /// Test option: only connect to peers through the server's relay
+    /// Test option: start connections through the server's relay, even when a direct one works
     #[arg(long, requires = "server")]
-    relay_only: bool,
+    relay_first: bool,
+
+    /// Test option: never upgrade a relayed connection to a direct one
+    #[arg(long)]
+    no_hole_punch: bool,
 
     /// UDP (QUIC) and TCP port to listen on
     #[arg(long, env = "PORT", default_value_t = 4001)]
@@ -59,8 +63,9 @@ async fn main() -> Result<()> {
         room: cli.room,
         friend: cli.friend,
         server: cli.server,
-        mdns: !cli.no_mdns && !cli.relay_only,
-        relay_only: cli.relay_only,
+        mdns: !cli.no_mdns && !cli.relay_first,
+        relay_first: cli.relay_first,
+        hole_punch: !cli.no_hole_punch,
         port: cli.port,
     };
     client::run(options).await

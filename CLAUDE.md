@@ -83,7 +83,8 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
       over the internet without opening router ports ← **in progress**
   - [x] 2.1 Server + rendezvous (clients find each other through the server)
   - [x] 2.2 Circuit relay v2 (fallback through the server)
-  - [ ] 2.3 Hole punching with DCUtR ← **next**
+  - [ ] 2.3 Hole punching with DCUtR: implemented, **pending a test between two real networks** (needs
+        the server on a public machine) ← **next**
   - [ ] 2.4 AutoNAT (postponed: needed only to choose media forwarders)
 - [ ] 3. Rooms via invite link (secret key → topic), locally saved room list, known-peer cache and
       Kademlia DHT as plan B
@@ -106,7 +107,11 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
   still be listed for up to 60 s.
 - Server relay limits: 1 h and 1 MiB per circuit (the libp2p default is 2 min / 128 KiB). Small on
   purpose, so media cannot go through the server. A closed circuit is redialed on the next tick.
-- Clients dial direct and relayed addresses at once. `--relay-only` forces the relay (for testing).
+- Clients dial direct and relayed addresses at once. After a hole punch, the relayed connection is
+  closed only once the direct one is 5 s old: closing right away left one side with no connection,
+  and gossipsub forgot the peer.
+- Test flags: `--relay-first` (start through the relay) and `--no-hole-punch` (stay on it). On one
+  PC, DCUtR works over 127.0.0.1, which checks the protocol but not real NAT traversal.
 
 ## Commands
 
@@ -119,7 +124,7 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 ```powershell
-cargo run -- <room> [friend-multiaddr] [--server <multiaddr>] [--no-mdns] [--relay-only]
+cargo run -- <room> [friend-multiaddr] [--server <multiaddr>] [--no-mdns] [--relay-first] [--no-hole-punch]
 ```
 
 ```powershell

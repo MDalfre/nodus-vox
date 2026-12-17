@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::Result;
 use libp2p::{
-    Swarm, SwarmBuilder, gossipsub, identify, identity::Keypair, mdns, noise, ping, relay,
+    Swarm, SwarmBuilder, dcutr, gossipsub, identify, identity::Keypair, mdns, noise, ping, relay,
     rendezvous, swarm::NetworkBehaviour, tcp, yamux,
 };
 
@@ -23,7 +23,7 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 type BuildError = Box<dyn std::error::Error + Send + Sync>;
 
-pub fn build_client_swarm(use_mdns: bool) -> Result<Swarm<ClientBehaviour>> {
+pub fn build_client_swarm(use_mdns: bool, hole_punch: bool) -> Result<Swarm<ClientBehaviour>> {
     // Clients get a fresh identity on every run.
     let swarm = SwarmBuilder::with_new_identity()
         .with_tokio()
@@ -37,7 +37,7 @@ pub fn build_client_swarm(use_mdns: bool) -> Result<Swarm<ClientBehaviour>> {
         .with_quic()
         // Adds the "through a relay" transport, which also needs noise and yamux.
         .with_relay_client(noise::Config::new, yamux::Config::default)?
-        .with_behaviour(|keypair, relay| client_behaviour(keypair, relay, use_mdns))?
+        .with_behaviour(|keypair, relay| client_behaviour(keypair, relay, use_mdns, hole_punch))?
         // Keeps the connection open even if nobody talks for a while.
         .with_swarm_config(|c| c.with_idle_connection_timeout(IDLE_TIMEOUT))
         .build();
@@ -56,6 +56,7 @@ fn client_behaviour(
     keypair: &Keypair,
     relay: relay::client::Behaviour,
     use_mdns: bool,
+    hole_punch: bool,
 ) -> Result<ClientBehaviour, BuildError> {
     let gossipsub_config = gossipsub::ConfigBuilder::default()
         // Only accepts signed messages with a valid signature.
@@ -83,6 +84,9 @@ fn client_behaviour(
         mdns: mdns.into(),
         rendezvous: rendezvous::client::Behaviour::new(keypair.clone()),
         relay,
+        dcutr: hole_punch
+            .then(|| dcutr::Behaviour::new(keypair.public().to_peer_id()))
+            .into(),
         identify: identify_behaviour(keypair),
         ping: ping::Behaviour::default(),
     })

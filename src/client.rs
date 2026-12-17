@@ -1,16 +1,20 @@
 //! Client mode: the chat itself.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
 use anyhow::{Context, Result};
 use libp2p::{
     Multiaddr, PeerId, Swarm,
     core::transport::ListenerId,
+    dcutr,
     futures::StreamExt,
     gossipsub, identify, mdns,
     multiaddr::Protocol,
     ping, relay, rendezvous,
-    swarm::{SwarmEvent, dial_opts::DialOpts},
+    swarm::{ConnectionId, SwarmEvent, dial_opts::DialOpts},
 };
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -22,6 +26,9 @@ use crate::{
 const SLOW_PING: Duration = Duration::from_millis(150);
 /// How often we renew the registration and ask the server for new peers.
 const RENDEZVOUS_INTERVAL: Duration = Duration::from_secs(15);
+/// How long a direct connection must have lasted before we drop the relayed one. Closing right
+/// away can leave the other side, which may not have the direct one yet, with no connection at all.
+const RELAY_GRACE: Duration = Duration::from_secs(5);
 /// How many timestamp bytes go in front of the text of each message.
 const TIMESTAMP_LEN: usize = 8;
 
@@ -30,7 +37,8 @@ pub struct Options {
     pub friend: Option<Multiaddr>,
     pub server: Option<Multiaddr>,
     pub mdns: bool,
-    pub relay_only: bool,
+    pub relay_first: bool,
+    pub hole_punch: bool,
     pub port: u16,
 }
 
@@ -43,13 +51,22 @@ struct Server {
     relay_listener: Option<ListenerId>,
 }
 
+/// One open connection to a friend.
+struct Link {
+    peer: PeerId,
+    relayed: bool,
+    since: Instant,
+}
+
 /// The client state. An `impl` block gives it methods, like a Kotlin class.
 struct Client {
     swarm: Swarm<ClientBehaviour>,
     topic: gossipsub::IdentTopic,
     namespace: rendezvous::Namespace,
     server: Option<Server>,
-    relay_only: bool,
+    relay_first: bool,
+    /// Open connections, to know when a relayed one is no longer needed.
+    links: HashMap<ConnectionId, Link>,
 }
 
 pub async fn run(options: Options) -> Result<()> {
@@ -79,7 +96,10 @@ pub async fn run(options: Options) -> Result<()> {
                 }
             }
             event = client.swarm.select_next_some() => client.handle_event(event),
-            _ = timer.tick() => client.refresh_rendezvous(),
+            _ = timer.tick() => {
+                client.drop_redundant_relays();
+                client.refresh_rendezvous();
+            }
         }
     }
 
@@ -112,7 +132,7 @@ impl Client {
         let topic = gossipsub::IdentTopic::new(room.clone());
         let namespace = rendezvous::Namespace::new(room).context("room name is too long")?;
 
-        let mut swarm = network::build_client_swarm(options.mdns)?;
+        let mut swarm = network::build_client_swarm(options.mdns, options.hole_punch)?;
         swarm.behaviour_mut().gossipsub.subscribe(&topic)?;
         network::listen(&mut swarm, options.port)?;
 
@@ -121,7 +141,8 @@ impl Client {
             topic,
             namespace,
             server,
-            relay_only: options.relay_only,
+            relay_first: options.relay_first,
+            links: HashMap::new(),
         })
     }
 
@@ -188,6 +209,25 @@ impl Client {
         }
     }
 
+    /// Keeps the traffic off the server: closes relayed connections to friends we already reach
+    /// directly.
+    fn drop_redundant_relays(&mut self) {
+        let reached_directly = |peer: PeerId| {
+            self.links.values().any(|link| {
+                link.peer == peer && !link.relayed && link.since.elapsed() >= RELAY_GRACE
+            })
+        };
+        let redundant: Vec<ConnectionId> = self
+            .links
+            .iter()
+            .filter(|(_, link)| link.relayed && reached_directly(link.peer))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in redundant {
+            self.swarm.close_connection(id);
+        }
+    }
+
     fn handle_event(&mut self, event: SwarmEvent<ClientBehaviourEvent>) {
         match event {
             SwarmEvent::NewListenAddr { address, .. } => {
@@ -195,7 +235,7 @@ impl Client {
                 // publish on the rendezvous server here.
                 if !is_relayed(&address) {
                     println!("Listening on {address}/p2p/{}", self.swarm.local_peer_id());
-                    if !self.relay_only && !is_loopback(&address) {
+                    if !self.relay_first && !is_loopback(&address) {
                         self.swarm.add_external_address(address);
                     }
                 }
@@ -216,7 +256,10 @@ impl Client {
                 }
             }
             SwarmEvent::ConnectionEstablished {
-                peer_id, endpoint, ..
+                peer_id,
+                connection_id,
+                endpoint,
+                ..
             } => {
                 let kind = if endpoint.is_relayed() {
                     "relayed"
@@ -228,9 +271,16 @@ impl Client {
                     short_id(&peer_id),
                     endpoint.get_remote_address()
                 );
+                let link = Link {
+                    peer: peer_id,
+                    relayed: endpoint.is_relayed(),
+                    since: Instant::now(),
+                };
+                self.links.insert(connection_id, link);
             }
             SwarmEvent::ConnectionClosed {
                 peer_id,
+                connection_id,
                 num_established,
                 ..
             } => {
@@ -238,6 +288,7 @@ impl Client {
                     "Connection closed with {} ({num_established} left)",
                     short_id(&peer_id)
                 );
+                self.links.remove(&connection_id);
                 if let Some(server) = &mut self.server
                     && server.id == peer_id
                     && num_established == 0
@@ -281,7 +332,7 @@ impl Client {
             ClientBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })
                 if self.server.as_ref().is_some_and(|s| s.id == peer_id) =>
             {
-                if !self.relay_only && !is_loopback(&info.observed_addr) {
+                if !self.relay_first && !is_loopback(&info.observed_addr) {
                     self.swarm.add_external_address(info.observed_addr);
                 }
                 self.reserve_relay_slot();
@@ -295,6 +346,16 @@ impl Client {
                 println!("Reachable through the server's relay");
                 self.refresh_rendezvous();
             }
+            ClientBehaviourEvent::Dcutr(dcutr::Event {
+                remote_peer_id,
+                result,
+            }) => match result {
+                Ok(_) => println!("Hole punch with {} succeeded", short_id(&remote_peer_id)),
+                Err(error) => println!(
+                    "Hole punch with {} failed, staying on the relay: {error}",
+                    short_id(&remote_peer_id)
+                ),
+            },
             ClientBehaviourEvent::Rendezvous(event) => self.handle_rendezvous_event(event),
             ClientBehaviourEvent::Gossipsub(gossipsub::Event::Subscribed { peer_id, topic }) => {
                 println!("{} joined topic {topic}", short_id(&peer_id));
@@ -333,7 +394,7 @@ impl Client {
                         continue;
                     }
                     let mut addresses = registration.record.addresses().to_vec();
-                    if self.relay_only {
+                    if self.relay_first {
                         addresses.retain(is_relayed);
                     }
                     if addresses.is_empty() {

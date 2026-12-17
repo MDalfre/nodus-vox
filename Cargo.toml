@@ -6,7 +6,7 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive", "env"] }
-libp2p = { version = "0.57.1", features = ["tokio", "gossipsub", "mdns", "noise", "macros", "tcp", "yamux", "quic", "identify", "ping", "rendezvous", "relay"] }
+libp2p = { version = "0.57.1", features = ["tokio", "gossipsub", "mdns", "noise", "macros", "tcp", "yamux", "quic", "identify", "ping", "rendezvous", "relay", "dcutr"] }
 tokio = { version = "1.54.2", features = ["full"] }
 
 [[bin]]

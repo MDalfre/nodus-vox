@@ -5,7 +5,7 @@
 #![allow(unreachable_code)]
 
 use libp2p::{
-    gossipsub, identify, mdns, ping, relay, rendezvous,
+    dcutr, gossipsub, identify, mdns, ping, relay, rendezvous,
     swarm::{NetworkBehaviour, behaviour::toggle::Toggle},
 };
 
@@ -19,6 +19,8 @@ pub struct ClientBehaviour {
     pub rendezvous: rendezvous::client::Behaviour,
     /// Lets us reserve a slot on a relay and dial peers through it.
     pub relay: relay::client::Behaviour,
+    /// Hole punching: turns a relayed connection into a direct one.
+    pub dcutr: Toggle<dcutr::Behaviour>,
     pub identify: identify::Behaviour,
     pub ping: ping::Behaviour,
 }

@@ -46,8 +46,11 @@ MSYS_NO_PATHCONV=1 cargo run -- friends --port 4002 --server /ip4/127.0.0.1/udp/
 ```
 
 When two peers cannot connect directly, the server relays the chat between them (up to 1 MiB per
-connection; never voice or video). Add `--relay-only` to force this path, for example to test it on
-a single PC: the log then says `(relayed)`.
+connection; never voice or video) while they try to punch a hole through their routers (DCUtR). If
+that works, they talk directly and the relayed connection is closed.
+
+To watch this on a single PC, add `--relay-first`: the log shows `(relayed)`, then
+`Hole punch ... succeeded`. With `--no-hole-punch` as well, they stay on the relay.
 
 Type a line and press Enter to send. `Ctrl+C` quits.
 
