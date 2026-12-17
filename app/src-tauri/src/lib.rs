@@ -25,7 +25,13 @@ struct App {
 #[derive(Serialize)]
 struct Saved {
     nick: String,
-    rooms: Vec<String>,
+    rooms: Vec<SavedRoom>,
+}
+
+#[derive(Serialize)]
+struct SavedRoom {
+    name: String,
+    invite: String,
 }
 
 fn text_of(error: impl std::fmt::Display) -> String {
@@ -43,7 +49,18 @@ fn saved_profile() -> Result<Saved, String> {
     let profile = open_store()?.load().map_err(text_of)?;
     Ok(Saved {
         nick: profile.nick.unwrap_or_default(),
-        rooms: profile.rooms.into_iter().map(|room| room.name).collect(),
+        rooms: profile
+            .rooms
+            .into_iter()
+            .map(|room| SavedRoom {
+                // Rooms saved before names travelled in the code get theirs added here.
+                invite: room.invite().map_or_else(
+                    |_| room.invite.clone(),
+                    |invite| invite.named(&room.name).to_string(),
+                ),
+                name: room.name,
+            })
+            .collect(),
     })
 }
 

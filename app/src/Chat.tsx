@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
+import logo from "./logo.svg";
 import { RoomChoice, RoomFields, useRoomChoice } from "./RoomForm";
 import { ShareState } from "./share";
 import { State } from "./state";
@@ -6,18 +7,24 @@ import { Video } from "./Video";
 
 type Props = {
   state: State;
+  nick: string;
   error: string;
   share: ShareState;
   onShare: (room: string, friends: string[]) => void;
   onStopSharing: () => void;
+  onWatch: (id: string) => void;
+  onStopWatching: (id: string) => void;
   onSelect: (room: string) => void;
   onSay: (room: string, text: string) => void;
   onAdd: (choice: RoomChoice) => Promise<boolean>;
   onLeave: (room: string) => void;
 };
 
+/** "Bob (a1b2c3)" → "Bob". The full form stays in the tooltip. */
+const short = (name: string) => name.replace(/ \([^()]*\)$/, "");
+
 export function Chat(props: Props) {
-  const { state, error, share, onShare, onStopSharing, onSelect, onSay, onAdd, onLeave } = props;
+  const { state, share, onSelect, onSay, onAdd, onLeave } = props;
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const [leaving, setLeaving] = useState("");
@@ -25,6 +32,8 @@ export function Chat(props: Props) {
   const form = useRoomChoice("join");
   const bottom = useRef<HTMLDivElement>(null);
   const room = state.rooms.find((r) => r.name === state.current);
+  const offers = share.screens.filter((screen) => screen.status !== "watching");
+  const watching = share.screens.filter((screen) => screen.status === "watching");
 
   useEffect(() => {
     bottom.current?.scrollIntoView();
@@ -52,19 +61,40 @@ export function Chat(props: Props) {
     setCopied(invite);
   }
 
+  const live = (roomName: string, id: string) =>
+    share.screens.some((screen) => screen.room === roomName && screen.id === id) && (
+      <em>LIVE</em>
+    );
+
   return (
     <div className="chat">
       <aside>
+        <h1 className="brand">
+          <img src={logo} alt="" />
+          NodusV
+        </h1>
         <h2>Rooms</h2>
         {state.rooms.map((r) => (
-          <button
-            key={r.name}
-            className={r.name === state.current ? "room active" : "room"}
-            onClick={() => onSelect(r.name)}
-          >
-            <span>{r.name}</span>
-            <small>{Object.keys(r.online).length} online</small>
-          </button>
+          <section key={r.name}>
+            <button
+              className={r.name === state.current ? "room active" : "room"}
+              onClick={() => onSelect(r.name)}
+            >
+              {r.name}
+            </button>
+            <ul className="members">
+              <li>
+                {props.nick} <small>(you)</small>
+                {share.sharing === r.name && <em>LIVE</em>}
+              </li>
+              {Object.entries(r.online).map(([id, name]) => (
+                <li key={id} title={name}>
+                  {short(name)}
+                  {live(r.name, id)}
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
         <button className="tab" onClick={() => setAdding(!adding)}>
           {adding ? "Cancel" : "+ Add room"}
@@ -75,7 +105,7 @@ export function Chat(props: Props) {
             <button className="primary">OK</button>
           </form>
         )}
-        <details>
+        <details className="log">
           <summary>Network log</summary>
           <pre>{state.log.join("\n")}</pre>
         </details>
@@ -85,19 +115,7 @@ export function Chat(props: Props) {
         {room ? (
           <>
             <header>
-              <div>
-                <strong>{room.name}</strong>
-                <small>{Object.values(room.online).join(", ") || "Nobody else here yet"}</small>
-              </div>
-              {share.sharing === room.name ? (
-                <button className="primary" onClick={onStopSharing}>
-                  Stop sharing ({share.viewers} watching)
-                </button>
-              ) : (
-                <button className="tab" onClick={() => onShare(room.name, Object.keys(room.online))}>
-                  Share screen
-                </button>
-              )}
+              <strong>{room.name}</strong>
               <button className="tab" onClick={() => copy(room.invite)}>
                 {copied === room.invite ? "Copied!" : "Copy invite"}
               </button>
@@ -112,11 +130,43 @@ export function Chat(props: Props) {
               >
                 {leaving === room.name ? "Click again to leave" : "Leave"}
               </button>
+              {share.sharing === room.name ? (
+                <button className="share stop" onClick={props.onStopSharing}>
+                  ■ Stop sharing ({share.viewers} watching)
+                </button>
+              ) : (
+                <button
+                  className="share"
+                  onClick={() => props.onShare(room.name, Object.keys(room.online))}
+                >
+                  🖥 Share screen
+                </button>
+              )}
             </header>
-            {share.watching.length > 0 && (
+            {offers.map((screen) => (
+              <div key={screen.id} className="offer">
+                <span>
+                  <b>{short(screen.name)}</b> is sharing their screen in {screen.room}
+                </span>
+                {screen.status === "offered" ? (
+                  <button className="primary" onClick={() => props.onWatch(screen.id)}>
+                    Watch
+                  </button>
+                ) : (
+                  <button className="tab" onClick={() => props.onStopWatching(screen.id)}>
+                    Connecting… cancel
+                  </button>
+                )}
+              </div>
+            ))}
+            {watching.length > 0 && (
               <div className="stage">
-                {share.watching.map((screen) => (
-                  <Video key={screen.id} screen={screen} />
+                {watching.map((screen) => (
+                  <Video
+                    key={screen.id}
+                    screen={screen}
+                    onStop={() => props.onStopWatching(screen.id)}
+                  />
                 ))}
               </div>
             )}
@@ -134,7 +184,7 @@ export function Chat(props: Props) {
               )}
               <div ref={bottom} />
             </div>
-            {error && <p className="error">{error}</p>}
+            {props.error && <p className="error">{props.error}</p>}
             <form className="composer" onSubmit={send}>
               <input
                 value={text}

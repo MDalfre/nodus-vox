@@ -163,7 +163,7 @@ impl Worker {
 
     /// Starts taking part in a saved room.
     fn enter(&mut self, saved: &SavedRoom, new: bool) -> Result<()> {
-        let invite = saved.invite()?;
+        let invite = saved.invite()?.named(&saved.name);
         let server = self
             .server_override
             .clone()
@@ -254,7 +254,7 @@ impl Worker {
             name,
             invite: invite.to_string(),
         };
-        self.enter(&saved, false)?;
+        self.enter(&saved, true)?;
         self.refresh_rendezvous();
         Ok(())
     }

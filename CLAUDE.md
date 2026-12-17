@@ -46,7 +46,8 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 
 - A room is a random 32-byte secret key. Its hash is the meeting topic (on rendezvous or the
   Kademlia DHT), and the key can also encrypt the room content.
-- Invite code = `nv1` + base58(key + optional server multiaddr). A plain code, not a URL: a
+- Invite code = `nv1` + base58(key + optional server multiaddr), or `nv2` + base58(key + room name +
+  optional server) so that friends get the same room name. A plain code, not a URL: a
   `nodusvox://` link only makes sense once an installer registers the scheme (Tauri). Sent once to
   each friend; the app keeps the rooms in a local list and joins them automatically on startup, like
   Discord's server list. Nobody "hosts" the room.
@@ -64,6 +65,7 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 - `app/src/share.ts` uses WebView2's WebRTC: capture, H.264, bandwidth control and playback.
 - The core only carries the handshake: `Command::Signal` / `Event::Signal`, encrypted with the room
   key and addressed to one member. Video goes directly between the two, never through the server.
+- Opt-in: the sharer announces `live`, and only friends who click Watch get a connection.
 - One connection per viewer (the sharer encodes and uploads once **per viewer**), 720p30, up to
   4 Mbps each. Fine for 2-3 viewers. The tree below is still the plan for larger groups.
 - A public STUN server (Cloudflare) tells each side its public address; it sees IPs, nothing else.
@@ -184,6 +186,8 @@ cargo run
 Default port is 4001; change it with the `PORT` environment variable.
 
 ## Desktop window
+
+The app shows itself as **NodusV** (logo in `app/src/logo.svg`, icons made with `tauri icon`).
 
 `app/` (Tauri + React) is the adapter friends use. It is its own Cargo project (no workspace). Changing `Command` or `Event` here
 means updating it too (`src-tauri/src/events.rs`). The server field takes just an IP

@@ -58,8 +58,14 @@ impl Profile {
             .rooms
             .iter()
             .position(|room| room.invite().is_ok_and(|saved| saved.key == invite.key));
+        // The name in the invite is a suggestion: skipped if another room already has it.
+        let suggested = invite
+            .name
+            .clone()
+            .filter(|name| !self.rooms.iter().any(|room| room.name == *name));
         let name = name
             .or_else(|| existing.map(|index| self.rooms[index].name.clone()))
+            .or(suggested)
             .unwrap_or_else(|| invite.short_name());
 
         let taken = self
@@ -73,7 +79,7 @@ impl Profile {
 
         let room = SavedRoom {
             name: name.clone(),
-            invite: invite.to_string(),
+            invite: invite.clone().named(&name).to_string(),
         };
         match existing {
             Some(index) => self.rooms[index] = room,
@@ -95,6 +101,7 @@ impl Profile {
         });
         let invite = Invite::generate(server)?;
         let name = self.add_room(Some(name), &invite)?;
+        let invite = invite.named(&name);
         Ok((name, invite))
     }
 
@@ -180,7 +187,8 @@ mod tests {
         store.save(&profile).unwrap();
         store.save(&profile).unwrap(); // overwriting must work too
 
-        assert_eq!(store.load().unwrap().rooms[0].invite().unwrap(), invite);
+        let saved = store.load().unwrap().rooms[0].invite().unwrap();
+        assert_eq!(saved, invite.named("friends"));
         let first = store.identity().unwrap().public();
         assert_eq!(store.identity().unwrap().public(), first);
         fs::remove_dir_all(folder).unwrap();

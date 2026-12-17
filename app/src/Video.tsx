@@ -1,12 +1,14 @@
 import { useEffect, useRef } from "react";
-import { Watching } from "./share";
+import { Screen } from "./share";
+
+type Props = { screen: Screen; onStop: () => void };
 
 /** A friend's screen. Double click for full screen. */
-export function Video({ screen }: { screen: Watching }) {
+export function Video({ screen, onStop }: Props) {
   const video = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    if (video.current) video.current.srcObject = screen.media;
+    if (video.current) video.current.srcObject = screen.media ?? null;
   }, [screen.media]);
 
   return (
@@ -18,7 +20,12 @@ export function Video({ screen }: { screen: Watching }) {
         controls
         onDoubleClick={() => void video.current?.requestFullscreen()}
       />
-      <figcaption>{screen.name}'s screen</figcaption>
+      <figcaption>
+        {screen.name}'s screen
+        <button className="tab" onClick={onStop}>
+          Stop watching
+        </button>
+      </figcaption>
     </figure>
   );
 }

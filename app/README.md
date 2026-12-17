@@ -19,16 +19,17 @@ npm run tauri dev
 npm run tauri build -- --no-bundle
 ```
 
-The result is `src-tauri\target\release\NodusVox.exe`; friends need nothing else installed.
+The result is `src-tauri\target\release\NodusV.exe`; friends need nothing else installed.
 Without `--no-bundle` it also builds an installer.
 
 ## Notes
 
-- **Share screen** sends your screen (720p30) to everyone online in the room, one upload per viewer.
+- **Share screen** tells the room you are live; whoever clicks **Watch** receives your screen
+  (720p30), one upload per viewer.
   Tick "share audio" in the system picker to send the sound too. Double click a video for full
   screen. The connection is direct; finding each side's public address uses Cloudflare's STUN server.
 - It uses the same profile as the terminal client (`%APPDATA%\nodusvox`). `NODUSVOX_HOME` picks
   another folder and `PORT` another port, to run two instances on one PC.
-- "Server IP" accepts `1.2.3.4`, `1.2.3.4:4001` or a full multiaddr, and replaces the server of
-  every room. Leave it empty to use the server in each invite.
+- "Server IP" (asked when creating a room, and carried inside the invite) accepts `1.2.3.4`, `1.2.3.4:4001` or a full multiaddr. If the address changes,
+  type the new one under "My rooms": it replaces the server of every room.
 - Messages are not saved yet: closing the app clears the history.

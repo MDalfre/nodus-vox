@@ -36,7 +36,7 @@ pub enum Command {
 /// Core → adapter. Rooms are identified by their local name.
 #[derive(Debug)]
 pub enum Event {
-    /// We are now in a room. `new` is true if we have just created it.
+    /// We are now in a room. `new` is true if it was just created or joined, not loaded.
     RoomJoined {
         room: String,
         invite: Invite,

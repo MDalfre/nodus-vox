@@ -1,4 +1,7 @@
-//! A room is just a secret key. The invite code carries it, plus the server to meet at.
+//! A room is just a secret key. The invite code carries it, plus the room name and the server.
+//!
+//! `nv1` + base58(key, server)
+//! `nv2` + base58(key, name length, name, server)
 
 use std::{
     fmt,
@@ -10,16 +13,21 @@ use anyhow::{Context, Result};
 use libp2p::{Multiaddr, multiaddr::Protocol};
 use sha2::{Digest, Sha256};
 
+use super::message::valid_nick;
+
 const DEFAULT_SERVER_PORT: u16 = 4001;
 
-/// Marks the code as a NodusVox invite, version 1.
+/// Marks the code as a NodusVox invite. Version 2 adds the room name.
 const PREFIX: &str = "nv1";
+const PREFIX_NAMED: &str = "nv2";
 const KEY_LEN: usize = 32;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Invite {
     pub key: [u8; KEY_LEN],
     pub server: Option<Multiaddr>,
+    /// What whoever invites calls the room. Not part of its identity.
+    pub name: Option<String>,
 }
 
 impl Invite {
@@ -27,7 +35,19 @@ impl Invite {
     pub fn generate(server: Option<Multiaddr>) -> Result<Self, getrandom::Error> {
         let mut key = [0; KEY_LEN];
         getrandom::fill(&mut key)?;
-        Ok(Self { key, server })
+        Ok(Self {
+            key,
+            server,
+            name: None,
+        })
+    }
+
+    /// The same invite, telling friends the name we use. A default name is not worth passing on.
+    pub fn named(mut self, name: &str) -> Self {
+        if name != self.short_name() {
+            self.name = Some(name.to_string());
+        }
+        self
     }
 
     /// The public name of the room, used on gossipsub and on the server. It is a hash of the key,
@@ -48,10 +68,18 @@ impl Invite {
 impl fmt::Display for Invite {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut bytes = self.key.to_vec();
+        let prefix = match &self.name {
+            Some(name) => {
+                bytes.push(name.len() as u8);
+                bytes.extend_from_slice(name.as_bytes());
+                PREFIX_NAMED
+            }
+            None => PREFIX,
+        };
         if let Some(server) = &self.server {
             bytes.extend(server.to_vec());
         }
-        write!(f, "{PREFIX}{}", bs58::encode(bytes).into_string())
+        write!(f, "{prefix}{}", bs58::encode(bytes).into_string())
     }
 }
 
@@ -62,15 +90,31 @@ impl FromStr for Invite {
     fn from_str(code: &str) -> Result<Self, Self::Err> {
         const INVALID: &str = "invalid invite code (was it copied completely?)";
 
-        let encoded = code.trim().strip_prefix(PREFIX).ok_or(INVALID)?;
+        let code = code.trim();
+        let (encoded, named) = match code.strip_prefix(PREFIX_NAMED) {
+            Some(encoded) => (encoded, true),
+            None => (code.strip_prefix(PREFIX).ok_or(INVALID)?, false),
+        };
         let bytes = bs58::decode(encoded).into_vec().map_err(|_| INVALID)?;
         let (key, rest) = bytes.split_first_chunk::<KEY_LEN>().ok_or(INVALID)?;
+        let (name, rest) = if named {
+            let (length, rest) = rest.split_first().ok_or(INVALID)?;
+            let (name, rest) = rest.split_at_checked(usize::from(*length)).ok_or(INVALID)?;
+            let name = std::str::from_utf8(name).map_err(|_| INVALID)?;
+            (valid_nick(name), rest)
+        } else {
+            (None, rest)
+        };
         let server = if rest.is_empty() {
             None
         } else {
             Some(Multiaddr::try_from(rest.to_vec()).map_err(|_| INVALID)?)
         };
-        Ok(Self { key: *key, server })
+        Ok(Self {
+            key: *key,
+            server,
+            name,
+        })
     }
 }
 
@@ -110,6 +154,13 @@ mod tests {
             let invite = Invite::generate(server).unwrap();
             assert_eq!(invite.to_string().parse(), Ok(invite));
         }
+    }
+
+    #[test]
+    fn the_room_name_travels_in_the_code() {
+        let invite = Invite::generate(None).unwrap().named("Sala do Márcio");
+        assert!(invite.to_string().starts_with("nv2"));
+        assert_eq!(invite.to_string().parse(), Ok(invite));
     }
 
     #[test]

@@ -1,24 +1,32 @@
 // Screen sharing over WebRTC (built into WebView2). The room only carries the handshake: the video
 // goes straight from the sharer to each viewer, never through the NodusVox server.
 
-/** One connection per viewer; `share` tells apart an old handshake from the current one. */
+/**
+ * The sharer announces it is `live`; a viewer asks to `watch`; then they exchange `offer` and
+ * `answer`. Nothing is uploaded until someone watches. `share` tells an old session from the current.
+ */
 type Signal =
-  | { kind: "offer"; share: string; sdp: string }
-  | { kind: "answer"; share: string; sdp: string }
-  | { kind: "stop"; share: string };
+  | { kind: "live" | "watch" | "leave" | "stop"; share: string }
+  | { kind: "offer" | "answer"; share: string; sdp: string };
 
-/** A screen someone is showing us. */
-export type Watching = { id: string; room: string; name: string; media: MediaStream };
+/** A screen someone is sharing with us. */
+export type Screen = {
+  id: string;
+  room: string;
+  name: string;
+  status: "offered" | "connecting" | "watching";
+  media?: MediaStream;
+};
 
 export type ShareState = {
   /** Room we are sharing our screen with, if any. */
   sharing?: string;
   viewers: number;
-  watching: Watching[];
+  screens: Screen[];
   error: string;
 };
 
-export const idle: ShareState = { viewers: 0, watching: [], error: "" };
+export const idle: ShareState = { viewers: 0, screens: [], error: "" };
 
 /** STUN only tells each side its public address, so that the two can reach each other. */
 const ICE: RTCConfiguration = { iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] };
@@ -28,9 +36,20 @@ type Outgoing = {
   room: string;
   share: string;
   media: MediaStream;
+  /** Everyone who was told about it. */
+  audience: Set<string>;
+  /** One connection per friend watching. */
   viewers: Map<string, RTCPeerConnection>;
 };
-type Incoming = { room: string; share: string; name: string; pc: RTCPeerConnection; media?: MediaStream };
+type Incoming = {
+  room: string;
+  share: string;
+  name: string;
+  /** We asked to watch. */
+  wanted: boolean;
+  pc?: RTCPeerConnection;
+  media?: MediaStream;
+};
 
 export class ScreenShare {
   private outgoing?: Outgoing;
@@ -42,14 +61,15 @@ export class ScreenShare {
     private changed: (state: ShareState) => void,
   ) {}
 
-  /** Opens the system picker and offers the chosen screen to everyone in `friends`. */
+  /** Opens the system picker and tells everyone in `friends` that we are live. */
   async start(room: string, friends: string[]) {
     this.stop();
     let media: MediaStream;
     try {
       media = await navigator.mediaDevices.getDisplayMedia({
         video: { width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 30 } },
-        audio: true,
+        // Leaves this app's own sound out, so that friends do not hear themselves back.
+        audio: { restrictOwnAudio: true } as MediaTrackConstraints,
       });
     } catch (e) {
       // Closing the picker is not an error worth showing.
@@ -57,12 +77,12 @@ export class ScreenShare {
       return;
     }
     const share = crypto.randomUUID();
-    this.outgoing = { room, share, media, viewers: new Map() };
+    this.outgoing = { room, share, media, audience: new Set(), viewers: new Map() };
     this.error = "";
     // The system's own "stop sharing" button.
     media.getVideoTracks()[0].onended = () => this.stop();
+    friends.forEach((id) => this.announce(id));
     this.publish();
-    await Promise.all(friends.map((id) => this.offer(id)));
   }
 
   stop() {
@@ -70,44 +90,91 @@ export class ScreenShare {
     if (!out) return;
     this.outgoing = undefined;
     out.media.getTracks().forEach((track) => track.stop());
-    for (const [id, pc] of out.viewers) {
-      pc.close();
-      this.signal(out.room, id, { kind: "stop", share: out.share });
-    }
+    out.viewers.forEach((pc) => pc.close());
+    out.audience.forEach((id) => this.signal(out.room, id, { kind: "stop", share: out.share }));
+    this.publish();
+  }
+
+  watch(id: string) {
+    const incoming = this.incoming.get(id);
+    if (!incoming) return;
+    incoming.wanted = true;
+    this.error = "";
+    this.signal(incoming.room, id, { kind: "watch", share: incoming.share });
+    this.publish();
+  }
+
+  stopWatching(id: string) {
+    const incoming = this.incoming.get(id);
+    if (!incoming) return;
+    this.disconnect(incoming);
+    this.signal(incoming.room, id, { kind: "leave", share: incoming.share });
     this.publish();
   }
 
   friendJoined(room: string, id: string) {
-    if (this.outgoing?.room === room) void this.offer(id);
+    if (this.outgoing?.room === room) this.announce(id);
   }
 
   friendLeft(room: string, id: string) {
-    if (this.outgoing?.room === room) this.dropViewer(id);
-    if (this.incoming.get(id)?.room === room) this.dropIncoming(id);
+    if (this.outgoing?.room === room) {
+      this.outgoing.audience.delete(id);
+      this.dropViewer(id);
+    }
+    if (this.incoming.get(id)?.room === room) this.forget(id);
   }
 
   roomLeft(room: string) {
     if (this.outgoing?.room === room) this.stop();
     for (const [id, incoming] of this.incoming) {
-      if (incoming.room === room) this.dropIncoming(id);
+      if (incoming.room === room) this.forget(id);
     }
   }
 
   async receive(room: string, from: string, name: string, data: string) {
     try {
       const signal = JSON.parse(data) as Signal;
-      if (signal.kind === "offer") await this.answer(room, from, name, signal);
-      else if (signal.kind === "answer") await this.accept(from, signal);
-      else if (this.incoming.get(from)?.share === signal.share) this.dropIncoming(from);
+      const incoming = this.incoming.get(from);
+      const current = incoming?.share === signal.share ? incoming : undefined;
+      const mine = this.outgoing?.share === signal.share ? this.outgoing : undefined;
+      switch (signal.kind) {
+        case "live":
+          if (current) return;
+          this.forget(from);
+          this.incoming.set(from, { room, share: signal.share, name, wanted: false });
+          return this.publish();
+        case "stop":
+          if (current) this.forget(from);
+          return;
+        case "watch":
+          if (!mine) return;
+          this.dropViewer(from);
+          return await this.offer(from);
+        case "leave":
+          if (mine) this.dropViewer(from);
+          return;
+        case "offer":
+          if (current?.wanted) await this.answer(from, current, signal.sdp);
+          return;
+        case "answer":
+          if (mine) await this.accept(from, signal.sdp);
+      }
     } catch (e) {
       this.fail(`Screen sharing with ${name} failed: ${e}`);
     }
   }
 
+  private announce(id: string) {
+    const out = this.outgoing;
+    if (!out) return;
+    out.audience.add(id);
+    this.signal(out.room, id, { kind: "live", share: out.share });
+  }
+
   /** Sharer side: a new connection for one viewer. */
   private async offer(id: string) {
     const out = this.outgoing;
-    if (!out || out.viewers.has(id)) return;
+    if (!out) return;
     const pc = new RTCPeerConnection(ICE);
     out.viewers.set(id, pc);
     for (const track of out.media.getTracks()) {
@@ -129,10 +196,10 @@ export class ScreenShare {
   }
 
   /** Sharer side: the viewer accepted. */
-  private async accept(from: string, signal: Extract<Signal, { kind: "answer" }>) {
-    const pc = this.outgoing?.share === signal.share && this.outgoing.viewers.get(from);
+  private async accept(from: string, sdp: string) {
+    const pc = this.outgoing?.viewers.get(from);
     if (!pc) return;
-    await pc.setRemoteDescription({ type: "answer", sdp: signal.sdp });
+    await pc.setRemoteDescription({ type: "answer", sdp });
     for (const sender of pc.getSenders()) {
       if (sender.track?.kind !== "video") continue;
       const parameters = sender.getParameters();
@@ -142,31 +209,29 @@ export class ScreenShare {
   }
 
   /** Viewer side. */
-  private async answer(
-    room: string,
-    from: string,
-    name: string,
-    signal: Extract<Signal, { kind: "offer" }>,
-  ) {
-    this.dropIncoming(from);
+  private async answer(from: string, incoming: Incoming, sdp: string) {
+    incoming.pc?.close();
     const pc = new RTCPeerConnection(ICE);
-    const incoming: Incoming = { room, share: signal.share, name, pc };
-    this.incoming.set(from, incoming);
+    incoming.pc = pc;
     pc.ontrack = (event) => {
       incoming.media = event.streams[0];
       this.publish();
     };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "failed") {
-        this.dropIncoming(from);
-        this.fail(`Could not open a direct video connection to ${name}.`);
+        this.disconnect(incoming);
+        this.fail(`Could not open a direct video connection to ${incoming.name}.`);
       }
     };
-    await pc.setRemoteDescription({ type: "offer", sdp: signal.sdp });
+    await pc.setRemoteDescription({ type: "offer", sdp });
     await pc.setLocalDescription(await pc.createAnswer());
     await candidates(pc);
-    if (this.incoming.get(from) !== incoming) return;
-    this.signal(room, from, { kind: "answer", share: signal.share, sdp: pc.localDescription!.sdp });
+    if (incoming.pc !== pc) return;
+    this.signal(incoming.room, from, {
+      kind: "answer",
+      share: incoming.share,
+      sdp: pc.localDescription!.sdp,
+    });
   }
 
   private signal(room: string, to: string, signal: Signal) {
@@ -178,9 +243,19 @@ export class ScreenShare {
     if (this.outgoing?.viewers.delete(id)) this.publish();
   }
 
-  private dropIncoming(id: string) {
-    this.incoming.get(id)?.pc.close();
-    if (this.incoming.delete(id)) this.publish();
+  /** Stops receiving, but remembers that the screen is there. */
+  private disconnect(incoming: Incoming) {
+    incoming.pc?.close();
+    incoming.pc = incoming.media = undefined;
+    incoming.wanted = false;
+  }
+
+  private forget(id: string) {
+    const incoming = this.incoming.get(id);
+    if (!incoming) return;
+    this.disconnect(incoming);
+    this.incoming.delete(id);
+    this.publish();
   }
 
   private fail(error: string) {
@@ -193,9 +268,13 @@ export class ScreenShare {
     this.changed({
       sharing: this.outgoing?.room,
       viewers: viewers.filter((pc) => pc.connectionState === "connected").length,
-      watching: [...this.incoming].flatMap(([id, { room, name, media }]) =>
-        media ? [{ id, room, name, media }] : [],
-      ),
+      screens: [...this.incoming].map(([id, { room, name, wanted, media }]) => ({
+        id,
+        room,
+        name,
+        media,
+        status: media ? "watching" : wanted ? "connecting" : "offered",
+      })),
       error: this.error,
     });
   }

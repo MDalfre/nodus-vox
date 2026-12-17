@@ -13,6 +13,7 @@ export default function App() {
   const [saved, setSaved] = useState<Saved>();
   const [online, setOnline] = useState(false);
   const [error, setError] = useState("");
+  const [nick, setNick] = useState("");
   const [share, setShare] = useState(idle);
   const [screens] = useState(
     () =>
@@ -61,11 +62,14 @@ export default function App() {
     }
   }
 
-  async function start(nick: string, server: string, choice: RoomChoice) {
+  async function start(nick: string, choice: RoomChoice) {
+    const server = choice.kind === "join" ? "" : choice.server;
     if (choice.kind === "join" && !(await call("check_invite", { invite: choice.invite }))) return;
     if (!(await call("start", { nick, server }))) return;
+    setNick(nick);
     setOnline(true);
-    await add(choice);
+    if (choice.kind === "saved") dispatch({ type: "select", room: choice.room });
+    else await add(choice);
   }
 
   if (!saved) return null;
@@ -74,7 +78,10 @@ export default function App() {
     <Chat
       state={state}
       error={error || share.error}
+      nick={nick}
       share={share}
+      onWatch={(id) => screens.watch(id)}
+      onStopWatching={(id) => screens.stopWatching(id)}
       onShare={(room, friends) => screens.start(room, friends)}
       onStopSharing={() => screens.stop()}
       onSelect={(room) => dispatch({ type: "select", room })}
