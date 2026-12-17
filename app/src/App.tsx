@@ -4,9 +4,13 @@ import { useEffect, useReducer, useState } from "react";
 import { Chat } from "./Chat";
 import { RoomChoice } from "./RoomForm";
 import { Saved, Setup } from "./Setup";
+import { silent, Voice } from "./voice";
 import { idle, ScreenShare } from "./share";
 import { initialState, NodeEvent, reducer } from "./state";
 import "./App.css";
+
+const sendSignal = (room: string, to: string, data: string) =>
+  invoke("signal", { room, to, data });
 
 export default function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -15,18 +19,27 @@ export default function App() {
   const [error, setError] = useState("");
   const [nick, setNick] = useState("");
   const [share, setShare] = useState(idle);
-  const [screens] = useState(
-    () =>
-      new ScreenShare((room, to, data) => invoke("signal", { room, to, data }), setShare),
-  );
+  const [screens] = useState(() => new ScreenShare(sendSignal, setShare));
+  const [voiceState, setVoiceState] = useState(silent);
+  const [voice] = useState(() => new Voice(sendSignal, setVoiceState));
 
   useEffect(() => {
     const unlisten = listen<NodeEvent>("node-event", ({ payload }) => {
-      if (payload.type === "friendJoined") screens.friendJoined(payload.room, payload.id);
-      if (payload.type === "friendLeft") screens.friendLeft(payload.room, payload.id);
-      if (payload.type === "roomLeft") screens.roomLeft(payload.room);
+      if (payload.type === "friendJoined") {
+        screens.friendJoined(payload.room, payload.id);
+        voice.friendJoined(payload.room, payload.id);
+      }
+      if (payload.type === "friendLeft") {
+        screens.friendLeft(payload.room, payload.id);
+        voice.friendLeft(payload.room, payload.id);
+      }
+      if (payload.type === "roomLeft") {
+        screens.roomLeft(payload.room);
+        voice.roomLeft(payload.room);
+      }
       if (payload.type === "signal") {
         void screens.receive(payload.room, payload.id, payload.name, payload.data);
+        void voice.receive(payload.room, payload.id, payload.data);
       }
       dispatch(payload);
     });
@@ -37,7 +50,7 @@ export default function App() {
         setSaved({ nick: "", rooms: [] });
       });
     return () => void unlisten.then((stop) => stop());
-  }, [screens]);
+  }, [screens, voice]);
 
   /** Calls Rust and shows the error, if any. */
   async function call(command: string, args: Record<string, unknown>) {
@@ -77,9 +90,13 @@ export default function App() {
   return (
     <Chat
       state={state}
-      error={error || share.error}
+      error={error || voiceState.error || share.error}
       nick={nick}
       share={share}
+      voice={voiceState}
+      onJoinVoice={(room, friends) => void voice.join(room, friends)}
+      onLeaveVoice={() => voice.leave()}
+      onToggleMute={() => voice.toggleMute()}
       onWatch={(id) => screens.watch(id)}
       onStopWatching={(id) => screens.stopWatching(id)}
       onShare={(room, friends) => screens.start(room, friends)}

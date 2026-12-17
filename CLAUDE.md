@@ -63,6 +63,8 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 ### Media today: WebRTC in the window (decided to get something usable soon)
 
 - `app/src/share.ts` uses WebView2's WebRTC: capture, H.264, bandwidth control and playback.
+- `app/src/voice.ts`: same idea for voice (Opus, 48 kbps, echo cancellation). Signals start with
+  `v-`. Of any two members, the one with the smaller random session makes the offer.
 - The core only carries the handshake: `Command::Signal` / `Event::Signal`, encrypted with the room
   key and addressed to one member. Video goes directly between the two, never through the server.
 - Opt-in: the sharer announces `live`, and only friends who click Watch get a connection.
@@ -111,8 +113,9 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
   - [x] 3.5.2 Simple Tauri window in `app/`, depending on this library
 - [ ] 6a. First screen sharing for 2-3 friends over WebRTC, moved ahead of voice (the group wants to
       try it): works between windows on one PC, **pending a test between two real networks**
-- [ ] 4. Voice between 2 people (cpal + opus + jitter buffer)
-- [ ] 5. Mesh voice with the whole group
+- [ ] 4-5. Voice for the group over WebRTC (mesh, one channel per room): works between windows on one
+      PC, **pending a test between real people** (echo, quality, networks). cpal + opus in Rust only
+      if the browser audio proves insufficient
 - [ ] 6. Screen sharing: capture + single encode (NVENC) + forwarding tree + simulcast
 - [ ] 7. Tauri interface: polish, installer and clickable `nodusvox://` links
 

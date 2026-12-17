@@ -1,6 +1,8 @@
 // Screen sharing over WebRTC (built into WebView2). The room only carries the handshake: the video
 // goes straight from the sharer to each viewer, never through the NodusVox server.
 
+import { candidates, ICE, SendSignal } from "./rtc";
+
 /**
  * The sharer announces it is `live`; a viewer asks to `watch`; then they exchange `offer` and
  * `answer`. Nothing is uploaded until someone watches. `share` tells an old session from the current.
@@ -28,8 +30,6 @@ export type ShareState = {
 
 export const idle: ShareState = { viewers: 0, screens: [], error: "" };
 
-/** STUN only tells each side its public address, so that the two can reach each other. */
-const ICE: RTCConfiguration = { iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] };
 const MAX_BITRATE = 4_000_000;
 
 type Outgoing = {
@@ -57,7 +57,7 @@ export class ScreenShare {
   private error = "";
 
   constructor(
-    private send: (room: string, to: string, data: string) => Promise<unknown>,
+    private send: SendSignal,
     private changed: (state: ShareState) => void,
   ) {}
 
@@ -285,15 +285,4 @@ function preferH264(transceiver: RTCRtpTransceiver) {
   const codecs = RTCRtpSender.getCapabilities("video")?.codecs ?? [];
   const rank = (codec: { mimeType: string }) => (codec.mimeType === "video/H264" ? 0 : 1);
   transceiver.setCodecPreferences([...codecs].sort((a, b) => rank(a) - rank(b)));
-}
-
-/** Waits for the addresses to be collected, so that they all travel in one message. */
-function candidates(pc: RTCPeerConnection) {
-  return new Promise<void>((resolve) => {
-    const check = () => pc.iceGatheringState === "complete" && resolve();
-    pc.addEventListener("icegatheringstatechange", check);
-    // Without internet the public address never arrives: send what we have.
-    setTimeout(resolve, 3000);
-    check();
-  });
 }
