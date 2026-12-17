@@ -5,7 +5,7 @@
 #![allow(unreachable_code)]
 
 use libp2p::{
-    gossipsub, identify, mdns, ping, rendezvous,
+    gossipsub, identify, mdns, ping, relay, rendezvous,
     swarm::{NetworkBehaviour, behaviour::toggle::Toggle},
 };
 
@@ -17,6 +17,8 @@ pub struct ClientBehaviour {
     /// `Toggle` is an optional protocol: it does nothing when built from `None`.
     pub mdns: Toggle<mdns::tokio::Behaviour>,
     pub rendezvous: rendezvous::client::Behaviour,
+    /// Lets us reserve a slot on a relay and dial peers through it.
+    pub relay: relay::client::Behaviour,
     pub identify: identify::Behaviour,
     pub ping: ping::Behaviour,
 }
@@ -25,6 +27,7 @@ pub struct ClientBehaviour {
 #[derive(NetworkBehaviour)]
 pub struct ServerBehaviour {
     pub rendezvous: rendezvous::server::Behaviour,
+    pub relay: relay::Behaviour,
     pub identify: identify::Behaviour,
     pub ping: ping::Behaviour,
 }

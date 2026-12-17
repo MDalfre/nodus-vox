@@ -44,7 +44,9 @@ In Git Bash, addresses starting with `/` are rewritten as file paths. Prefix the
 MSYS_NO_PATHCONV=1 cargo run -- friends --port 4002 --server /ip4/127.0.0.1/udp/4001/quic-v1/p2p/<PeerId>
 ```
 
-For now this only introduces peers that can already reach each other; it does not cross NATs yet.
+When two peers cannot connect directly, the server relays the chat between them (up to 1 MiB per
+connection; never voice or video). Add `--relay-only` to force this path, for example to test it on
+a single PC: the log then says `(relayed)`.
 
 Type a line and press Enter to send. `Ctrl+C` quits.
 

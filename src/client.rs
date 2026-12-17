@@ -5,10 +5,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 use libp2p::{
     Multiaddr, PeerId, Swarm,
+    core::transport::ListenerId,
     futures::StreamExt,
     gossipsub, identify, mdns,
     multiaddr::Protocol,
-    ping, rendezvous,
+    ping, relay, rendezvous,
     swarm::{SwarmEvent, dial_opts::DialOpts},
 };
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -29,6 +30,7 @@ pub struct Options {
     pub friend: Option<Multiaddr>,
     pub server: Option<Multiaddr>,
     pub mdns: bool,
+    pub relay_only: bool,
     pub port: u16,
 }
 
@@ -37,6 +39,8 @@ struct Server {
     address: Multiaddr,
     /// Only used to print "registered" once per connection.
     registered: bool,
+    /// The "listener" that represents our reservation on the server's relay.
+    relay_listener: Option<ListenerId>,
 }
 
 /// The client state. An `impl` block gives it methods, like a Kotlin class.
@@ -45,6 +49,7 @@ struct Client {
     topic: gossipsub::IdentTopic,
     namespace: rendezvous::Namespace,
     server: Option<Server>,
+    relay_only: bool,
 }
 
 pub async fn run(options: Options) -> Result<()> {
@@ -98,6 +103,7 @@ impl Client {
                     id,
                     address,
                     registered: false,
+                    relay_listener: None,
                 })
             })
             .transpose()?;
@@ -115,6 +121,7 @@ impl Client {
             topic,
             namespace,
             server,
+            relay_only: options.relay_only,
         })
     }
 
@@ -153,35 +160,71 @@ impl Client {
         }
 
         let rendezvous = &mut self.swarm.behaviour_mut().rendezvous;
-        if let Err(error) = rendezvous.register(
+        match rendezvous.register(
             self.namespace.clone(),
             server.id,
             Some(network::REGISTRATION_TTL),
         ) {
-            println!("Could not register yet: {error}");
+            // No address to publish yet: the next call, or the next tick, will register.
+            Ok(()) | Err(rendezvous::client::RegisterError::NoExternalAddresses) => {}
+            Err(error) => println!("Could not register: {error}"),
         }
         rendezvous.discover(Some(self.namespace.clone()), None, None, server.id);
+    }
+
+    /// Asks the server for a relay slot, so that others can reach us through it.
+    fn reserve_relay_slot(&mut self) {
+        let Some(server) = &mut self.server else {
+            return;
+        };
+        if server.relay_listener.is_some() {
+            return;
+        }
+        // "<server address>/p2p-circuit" means "listen through this server".
+        let circuit = server.address.clone().with(Protocol::P2pCircuit);
+        match self.swarm.listen_on(circuit) {
+            Ok(listener) => server.relay_listener = Some(listener),
+            Err(error) => println!("Could not use the relay: {error}"),
+        }
     }
 
     fn handle_event(&mut self, event: SwarmEvent<ClientBehaviourEvent>) {
         match event {
             SwarmEvent::NewListenAddr { address, .. } => {
-                println!("Listening on {address}/p2p/{}", self.swarm.local_peer_id());
-                // These are the addresses we publish on the rendezvous server.
-                if !is_loopback(&address) {
-                    self.swarm.add_external_address(address);
+                // Relay addresses are published by the relay protocol itself. Direct ones we
+                // publish on the rendezvous server here.
+                if !is_relayed(&address) {
+                    println!("Listening on {address}/p2p/{}", self.swarm.local_peer_id());
+                    if !self.relay_only && !is_loopback(&address) {
+                        self.swarm.add_external_address(address);
+                    }
                 }
             }
             SwarmEvent::ListenerClosed {
-                reason: Err(error), ..
+                listener_id,
+                reason,
+                ..
             } => {
-                println!("Stopped listening (is the port in use?): {error}");
+                if let Err(error) = reason {
+                    println!("Stopped listening: {error}");
+                }
+                // Lost the reservation: forget it, so that we ask again later.
+                if let Some(server) = &mut self.server
+                    && server.relay_listener == Some(listener_id)
+                {
+                    server.relay_listener = None;
+                }
             }
             SwarmEvent::ConnectionEstablished {
                 peer_id, endpoint, ..
             } => {
+                let kind = if endpoint.is_relayed() {
+                    "relayed"
+                } else {
+                    "direct"
+                };
                 println!(
-                    "Connection opened with {} via {}",
+                    "Connection opened with {} ({kind}) via {}",
                     short_id(&peer_id),
                     endpoint.get_remote_address()
                 );
@@ -238,9 +281,18 @@ impl Client {
             ClientBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })
                 if self.server.as_ref().is_some_and(|s| s.id == peer_id) =>
             {
-                if !is_loopback(&info.observed_addr) {
+                if !self.relay_only && !is_loopback(&info.observed_addr) {
                     self.swarm.add_external_address(info.observed_addr);
                 }
+                self.reserve_relay_slot();
+                self.refresh_rendezvous();
+            }
+            // Register again right away, now including the relay address.
+            ClientBehaviourEvent::Relay(relay::client::Event::ReservationReqAccepted {
+                renewal: false,
+                ..
+            }) => {
+                println!("Reachable through the server's relay");
                 self.refresh_rendezvous();
             }
             ClientBehaviourEvent::Rendezvous(event) => self.handle_rendezvous_event(event),
@@ -280,10 +332,17 @@ impl Client {
                     if peer == *self.swarm.local_peer_id() || self.swarm.is_connected(&peer) {
                         continue;
                     }
+                    let mut addresses = registration.record.addresses().to_vec();
+                    if self.relay_only {
+                        addresses.retain(is_relayed);
+                    }
+                    if addresses.is_empty() {
+                        continue;
+                    }
                     println!("Rendezvous: found {}", short_id(&peer));
-                    let dial = DialOpts::peer_id(peer)
-                        .addresses(registration.record.addresses().to_vec())
-                        .build();
+                    // All addresses are tried at once and the first one to answer wins. On a
+                    // local network that is normally a direct one.
+                    let dial = DialOpts::peer_id(peer).addresses(addresses).build();
                     // Same as for the server: only fails if already dialing.
                     let _ = self.swarm.dial(dial);
                 }
@@ -297,6 +356,13 @@ impl Client {
             rendezvous::client::Event::Expired { .. } => {}
         }
     }
+}
+
+/// `true` for addresses that go through a relay.
+fn is_relayed(address: &Multiaddr) -> bool {
+    address
+        .iter()
+        .any(|part| matches!(part, Protocol::P2pCircuit))
 }
 
 /// `true` for 127.0.0.1 addresses, which are useless to other machines.

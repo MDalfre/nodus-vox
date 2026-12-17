@@ -26,7 +26,7 @@ struct Cli {
     friend: Option<Multiaddr>,
 
     /// Run as a rendezvous server instead of a chat client
-    #[arg(long, conflicts_with_all = ["room", "friend", "server", "no_mdns"])]
+    #[arg(long, conflicts_with_all = ["room", "friend", "server", "no_mdns", "relay_only"])]
     server_mode: bool,
 
     /// Rendezvous server address, ending in /p2p/<PeerId>
@@ -36,6 +36,10 @@ struct Cli {
     /// Disable local network discovery
     #[arg(long)]
     no_mdns: bool,
+
+    /// Test option: only connect to peers through the server's relay
+    #[arg(long, requires = "server")]
+    relay_only: bool,
 
     /// Where the server keeps its identity (server mode only)
     #[arg(long, default_value = "server.key")]
@@ -70,7 +74,8 @@ async fn main() -> Result<()> {
                 room,
                 friend: cli.friend,
                 server: cli.server,
-                mdns: !cli.no_mdns,
+                mdns: !cli.no_mdns && !cli.relay_only,
+                relay_only: cli.relay_only,
                 port: cli.port,
             };
             client::run(options).await

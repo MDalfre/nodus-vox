@@ -8,8 +8,8 @@ use std::{
 
 use anyhow::Result;
 use libp2p::{
-    Swarm, SwarmBuilder, gossipsub, identify, identity::Keypair, mdns, noise, ping, rendezvous,
-    swarm::NetworkBehaviour, tcp, yamux,
+    Swarm, SwarmBuilder, gossipsub, identify, identity::Keypair, mdns, noise, ping, relay,
+    rendezvous, swarm::NetworkBehaviour, tcp, yamux,
 };
 
 use crate::behaviour::{ClientBehaviour, ServerBehaviour};
@@ -18,33 +18,13 @@ const PROTOCOL_VERSION: &str = "/nodusvox/0.1.0";
 /// How long a rendezvous registration lasts without being renewed, in seconds. Short, so that
 /// closed clients disappear quickly (the protocol default minimum is 2 hours).
 pub const REGISTRATION_TTL: u64 = 60;
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 type BuildError = Box<dyn std::error::Error + Send + Sync>;
 
 pub fn build_client_swarm(use_mdns: bool) -> Result<Swarm<ClientBehaviour>> {
     // Clients get a fresh identity on every run.
-    build_swarm(Keypair::generate_ed25519(), |keypair| {
-        client_behaviour(keypair, use_mdns)
-    })
-}
-
-pub fn build_server_swarm(keypair: Keypair) -> Result<Swarm<ServerBehaviour>> {
-    build_swarm(keypair, server_behaviour)
-}
-
-/// Listens on all IPv4 interfaces, on QUIC and TCP.
-pub fn listen<B: NetworkBehaviour>(swarm: &mut Swarm<B>, port: u16) -> Result<()> {
-    swarm.listen_on(format!("/ip4/0.0.0.0/udp/{port}/quic-v1").parse()?)?;
-    swarm.listen_on(format!("/ip4/0.0.0.0/tcp/{port}").parse()?)?;
-    Ok(())
-}
-
-/// The transport setup shared by both modes. Only the protocols (`behaviour`) differ.
-fn build_swarm<B: NetworkBehaviour>(
-    keypair: Keypair,
-    behaviour: impl FnOnce(&Keypair) -> Result<B, BuildError>,
-) -> Result<Swarm<B>> {
-    let swarm = SwarmBuilder::with_existing_identity(keypair)
+    let swarm = SwarmBuilder::with_new_identity()
         .with_tokio()
         // TCP needs encryption (noise) and multiplexing (yamux) on top.
         .with_tcp(
@@ -54,15 +34,44 @@ fn build_swarm<B: NetworkBehaviour>(
         )?
         // QUIC is already encrypted and multiplexed.
         .with_quic()
-        .with_behaviour(behaviour)?
+        // Adds the "through a relay" transport, which also needs noise and yamux.
+        .with_relay_client(noise::Config::new, yamux::Config::default)?
+        .with_behaviour(|keypair, relay| client_behaviour(keypair, relay, use_mdns))?
         // Keeps the connection open even if nobody talks for a while.
-        .with_swarm_config(|c| c.with_idle_connection_timeout(Duration::from_secs(60)))
+        .with_swarm_config(|c| c.with_idle_connection_timeout(IDLE_TIMEOUT))
         .build();
 
     Ok(swarm)
 }
 
-fn client_behaviour(keypair: &Keypair, use_mdns: bool) -> Result<ClientBehaviour, BuildError> {
+pub fn build_server_swarm(keypair: Keypair) -> Result<Swarm<ServerBehaviour>> {
+    let swarm = SwarmBuilder::with_existing_identity(keypair)
+        .with_tokio()
+        .with_tcp(
+            tcp::Config::default(),
+            noise::Config::new,
+            yamux::Config::default,
+        )?
+        .with_quic()
+        .with_behaviour(server_behaviour)?
+        .with_swarm_config(|c| c.with_idle_connection_timeout(IDLE_TIMEOUT))
+        .build();
+
+    Ok(swarm)
+}
+
+/// Listens on all IPv4 interfaces, on QUIC and TCP.
+pub fn listen<B: NetworkBehaviour>(swarm: &mut Swarm<B>, port: u16) -> Result<()> {
+    swarm.listen_on(format!("/ip4/0.0.0.0/udp/{port}/quic-v1").parse()?)?;
+    swarm.listen_on(format!("/ip4/0.0.0.0/tcp/{port}").parse()?)?;
+    Ok(())
+}
+
+fn client_behaviour(
+    keypair: &Keypair,
+    relay: relay::client::Behaviour,
+    use_mdns: bool,
+) -> Result<ClientBehaviour, BuildError> {
     let gossipsub_config = gossipsub::ConfigBuilder::default()
         // Only accepts signed messages with a valid signature.
         .validation_mode(gossipsub::ValidationMode::Strict)
@@ -88,6 +97,7 @@ fn client_behaviour(keypair: &Keypair, use_mdns: bool) -> Result<ClientBehaviour
         gossipsub,
         mdns: mdns.into(),
         rendezvous: rendezvous::client::Behaviour::new(keypair.clone()),
+        relay,
         identify: identify_behaviour(keypair),
         ping: ping::Behaviour::default(),
     })
@@ -96,8 +106,19 @@ fn client_behaviour(keypair: &Keypair, use_mdns: bool) -> Result<ClientBehaviour
 fn server_behaviour(keypair: &Keypair) -> Result<ServerBehaviour, BuildError> {
     let config = rendezvous::server::Config::default().with_min_ttl(REGISTRATION_TTL);
 
+    // The relay only carries what the chat needs: the small byte limit keeps voice and video out.
+    let relay_config = relay::Config {
+        max_circuit_duration: Duration::from_secs(60 * 60),
+        max_circuit_bytes: 1024 * 1024,
+        // A full mesh of 10 friends needs up to 9 circuits per peer, in each direction.
+        max_circuits_per_peer: 20,
+        max_circuits: 128,
+        ..Default::default()
+    };
+
     Ok(ServerBehaviour {
         rendezvous: rendezvous::server::Behaviour::new(config),
+        relay: relay::Behaviour::new(keypair.public().to_peer_id(), relay_config),
         identify: identify_behaviour(keypair),
         ping: ping::Behaviour::default(),
     })

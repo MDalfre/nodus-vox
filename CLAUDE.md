@@ -80,8 +80,8 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 - [ ] 2. Server mode (relay + rendezvous + identify) + hole punching (AutoNAT + DCUtR), to connect
       over the internet without opening router ports ← **in progress**
   - [x] 2.1 Server mode + rendezvous (clients find each other through the server)
-  - [ ] 2.2 Circuit relay v2 ← **next**
-  - [ ] 2.3 Hole punching with DCUtR
+  - [x] 2.2 Circuit relay v2 (fallback through the server)
+  - [ ] 2.3 Hole punching with DCUtR ← **next**
   - [ ] 2.4 AutoNAT (detect whether we are reachable from outside)
 - [ ] 3. Rooms via invite link (secret key → topic), locally saved room list, known-peer cache and
       Kademlia DHT as plan B
@@ -104,6 +104,9 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 - Clients get a fresh identity on every run (persist the key when rooms are implemented).
 - Rendezvous registrations last 60 s and are renewed every 15 s. A client that just closed may
   still be listed for up to 60 s.
+- Server relay limits: 1 h and 1 MiB per circuit (the libp2p default is 2 min / 128 KiB). Small on
+  purpose, so media cannot go through the server. A closed circuit is redialed on the next tick.
+- Clients dial direct and relayed addresses at once. `--relay-only` forces the relay (for testing).
 
 ## Commands
 
@@ -116,7 +119,7 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 ```powershell
-cargo run -- <room> [friend-multiaddr] [--server <multiaddr>] [--no-mdns]
+cargo run -- <room> [friend-multiaddr] [--server <multiaddr>] [--no-mdns] [--relay-only]
 ```
 
 ```powershell
