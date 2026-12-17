@@ -1,0 +1,13 @@
+[package]
+name = "nodus-vox"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+libp2p = { version = "0.57.1", features = ["tokio", "gossipsub", "mdns", "noise", "macros", "tcp", "yamux", "quic", "identify", "ping"] }
+tokio = { version = "1.54.2", features = ["full"] }
+
+[[bin]]
+name = "nodusvox"
+path = "src/main.rs"

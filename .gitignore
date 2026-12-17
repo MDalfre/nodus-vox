@@ -1,0 +1,13 @@
+/target
+
+# configuração local e segredos
+.env
+*.key
+*.log
+
+# editores e sistema
+.idea/
+.vscode/
+*.iml
+Thumbs.db
+.DS_Store
