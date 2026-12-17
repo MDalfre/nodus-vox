@@ -214,7 +214,11 @@ impl Worker {
     fn handle_command(&mut self, command: Command) {
         let result = match command {
             Command::Say { room, text } => {
-                self.say(room, text);
+                self.send(room, Content::Text(text));
+                Ok(())
+            }
+            Command::Signal { room, to, data } => {
+                self.send(room, Content::Signal { to, data });
                 Ok(())
             }
             Command::CreateRoom { name } => self.create(name),
@@ -276,16 +280,14 @@ impl Worker {
         Ok(())
     }
 
-    fn say(&mut self, room: String, text: String) {
+    fn send(&mut self, room: String, content: Content) {
         let result = match self.rooms.iter().position(|r| r.name == room) {
-            Some(index) => self
-                .publish(index, Content::Text(text))
-                .map_err(|error| match error {
-                    gossipsub::PublishError::NoPeersSubscribedToTopic => {
-                        "nobody in the room yet".to_string()
-                    }
-                    other => other.to_string(),
-                }),
+            Some(index) => self.publish(index, content).map_err(|error| match error {
+                gossipsub::PublishError::NoPeersSubscribedToTopic => {
+                    "nobody in the room yet".to_string()
+                }
+                other => other.to_string(),
+            }),
             None => Err("no such room".to_string()),
         };
         if let Err(reason) = result {
@@ -337,12 +339,21 @@ impl Worker {
                 friend: from.clone(),
             });
         }
-        if let Content::Text(text) = message.content {
-            self.emit(Event::Message {
+        match message.content {
+            Content::Text(text) => self.emit(Event::Message {
                 room: name,
                 from,
                 text,
-            });
+            }),
+            // Everyone in the room gets it, only the recipient cares.
+            Content::Signal { to, data } if to == *self.swarm.local_peer_id() => {
+                self.emit(Event::Signal {
+                    room: name,
+                    from,
+                    data,
+                });
+            }
+            Content::Signal { .. } | Content::Hello => {}
         }
         self.remember(author);
     }

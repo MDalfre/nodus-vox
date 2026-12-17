@@ -4,6 +4,7 @@ import { useEffect, useReducer, useState } from "react";
 import { Chat } from "./Chat";
 import { RoomChoice } from "./RoomForm";
 import { Saved, Setup } from "./Setup";
+import { idle, ScreenShare } from "./share";
 import { initialState, NodeEvent, reducer } from "./state";
 import "./App.css";
 
@@ -12,9 +13,22 @@ export default function App() {
   const [saved, setSaved] = useState<Saved>();
   const [online, setOnline] = useState(false);
   const [error, setError] = useState("");
+  const [share, setShare] = useState(idle);
+  const [screens] = useState(
+    () =>
+      new ScreenShare((room, to, data) => invoke("signal", { room, to, data }), setShare),
+  );
 
   useEffect(() => {
-    const unlisten = listen<NodeEvent>("node-event", (event) => dispatch(event.payload));
+    const unlisten = listen<NodeEvent>("node-event", ({ payload }) => {
+      if (payload.type === "friendJoined") screens.friendJoined(payload.room, payload.id);
+      if (payload.type === "friendLeft") screens.friendLeft(payload.room, payload.id);
+      if (payload.type === "roomLeft") screens.roomLeft(payload.room);
+      if (payload.type === "signal") {
+        void screens.receive(payload.room, payload.id, payload.name, payload.data);
+      }
+      dispatch(payload);
+    });
     invoke<Saved>("saved_profile")
       .then(setSaved)
       .catch((e) => {
@@ -22,7 +36,7 @@ export default function App() {
         setSaved({ nick: "", rooms: [] });
       });
     return () => void unlisten.then((stop) => stop());
-  }, []);
+  }, [screens]);
 
   /** Calls Rust and shows the error, if any. */
   async function call(command: string, args: Record<string, unknown>) {
@@ -59,7 +73,10 @@ export default function App() {
   return (
     <Chat
       state={state}
-      error={error}
+      error={error || share.error}
+      share={share}
+      onShare={(room, friends) => screens.start(room, friends)}
+      onStopSharing={() => screens.stop()}
       onSelect={(room) => dispatch({ type: "select", room })}
       onSay={async (room, text) => {
         if (await call("say", { room, text })) dispatch({ type: "said", room, text });

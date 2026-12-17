@@ -40,3 +40,7 @@ header div { display: grid; margin-right: auto; }
 .lines b { color: #9da2ff; margin-right: 6px; }
 .lines .mine b { color: #7fd1a0; }
 .composer { grid-template-columns: 1fr auto; }
+.stage { flex: 3; min-height: 0; display: flex; gap: 8px; }
+figure { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+figure video { flex: 1; min-height: 0; width: 100%; background: #000; border-radius: 6px; }
+figcaption { color: #9497a6; font-size: 0.85rem; }

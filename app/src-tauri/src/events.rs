@@ -33,6 +33,12 @@ pub enum UiEvent {
         room: String,
         reason: String,
     },
+    Signal {
+        room: String,
+        id: String,
+        name: String,
+        data: String,
+    },
     /// A line for the network log.
     Log {
         text: String,
@@ -63,6 +69,12 @@ impl From<Event> for UiEvent {
                 room,
                 name: from.to_string(),
                 text,
+            },
+            Event::Signal { room, from, data } => UiEvent::Signal {
+                room,
+                id: from.id.to_string(),
+                name: from.to_string(),
+                data,
             },
             Event::NotSent { room, reason } => UiEvent::NotSent { room, reason },
             Event::Listening { address } => log(format!("Listening on {address}")),

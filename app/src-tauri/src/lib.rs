@@ -112,6 +112,12 @@ fn say(app: State<'_, App>, room: String, text: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn signal(app: State<'_, App>, room: String, to: String, data: String) -> Result<(), String> {
+    let to = to.parse().map_err(text_of)?;
+    send(&app, Command::Signal { room, to, data })
+}
+
+#[tauri::command]
 fn create_room(app: State<'_, App>, name: String) -> Result<(), String> {
     let name = valid_nick(&name).ok_or("Give the room a name")?;
     send(&app, Command::CreateRoom { name })
@@ -142,6 +148,7 @@ pub fn run() {
             saved_profile,
             start,
             say,
+            signal,
             create_room,
             join_room,
             leave_room,

@@ -7,6 +7,7 @@ export type NodeEvent =
   | { type: "friendLeft"; room: string; id: string; name: string }
   | { type: "message"; room: string; name: string; text: string }
   | { type: "notSent"; room: string; reason: string }
+  | { type: "signal"; room: string; id: string; name: string; data: string }
   | { type: "log"; text: string };
 
 /** `from` is missing on notices. */
@@ -73,6 +74,9 @@ export function reducer(state: State, action: Action): State {
       return update(state, action.room, addLine({ from: "You", mine: true, text: action.text }));
     case "notSent":
       return update(state, action.room, addLine({ text: `Not sent: ${action.reason}` }));
+    // Handled by the screen sharing, not part of the screen state.
+    case "signal":
+      return state;
     case "select":
       return { ...state, current: action.room };
     case "log":

@@ -8,6 +8,7 @@ This is only an adapter over the `nodus_vox::core` library: networking and rooms
 - `src-tauri/src/lib.rs`: `#[tauri::command]` functions, each one turned into a core `Command`.
 - `src-tauri/src/events.rs`: core `Event` → JSON emitted to the window as `node-event`.
 - `src/state.ts`: screen state, built only from those events (plus our own sent messages).
+- `src/share.ts`: screen sharing (WebRTC); `src/Video.tsx` shows a friend's screen.
 - `src/Setup.tsx` (first screen), `src/Chat.tsx`, `src/RoomForm.tsx`.
 
 Check with `npm run build` and, in `src-tauri`, `cargo clippy --all-targets -- -D warnings`.

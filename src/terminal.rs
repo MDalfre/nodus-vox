@@ -196,6 +196,8 @@ impl Screen {
                 println!("{}* {friend} left", self.label(&room));
             }
             Event::Message { room, from, text } => println!("{}[{from}] {text}", self.label(&room)),
+            // Screen sharing needs the window.
+            Event::Signal { .. } => {}
             Event::NotSent { reason, .. } => println!("(message not sent: {reason})"),
             Event::Listening { address } => println!("Listening on {address}"),
             Event::Connected {

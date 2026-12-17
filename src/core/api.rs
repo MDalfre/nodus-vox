@@ -13,6 +13,12 @@ pub enum Command {
         room: String,
         text: String,
     },
+    /// Sends app data to one member of a room.
+    Signal {
+        room: String,
+        to: PeerId,
+        data: String,
+    },
     /// Creates a room on the current server, saves it and enters it.
     CreateRoom {
         name: String,
@@ -51,6 +57,12 @@ pub enum Event {
         room: String,
         from: Friend,
         text: String,
+    },
+    /// App data a member sent to us.
+    Signal {
+        room: String,
+        from: Friend,
+        data: String,
     },
     /// What we said could not be delivered.
     NotSent {

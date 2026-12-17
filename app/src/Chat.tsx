@@ -1,17 +1,23 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { RoomChoice, RoomFields, useRoomChoice } from "./RoomForm";
+import { ShareState } from "./share";
 import { State } from "./state";
+import { Video } from "./Video";
 
 type Props = {
   state: State;
   error: string;
+  share: ShareState;
+  onShare: (room: string, friends: string[]) => void;
+  onStopSharing: () => void;
   onSelect: (room: string) => void;
   onSay: (room: string, text: string) => void;
   onAdd: (choice: RoomChoice) => Promise<boolean>;
   onLeave: (room: string) => void;
 };
 
-export function Chat({ state, error, onSelect, onSay, onAdd, onLeave }: Props) {
+export function Chat(props: Props) {
+  const { state, error, share, onShare, onStopSharing, onSelect, onSay, onAdd, onLeave } = props;
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const [leaving, setLeaving] = useState("");
@@ -83,6 +89,15 @@ export function Chat({ state, error, onSelect, onSay, onAdd, onLeave }: Props) {
                 <strong>{room.name}</strong>
                 <small>{Object.values(room.online).join(", ") || "Nobody else here yet"}</small>
               </div>
+              {share.sharing === room.name ? (
+                <button className="primary" onClick={onStopSharing}>
+                  Stop sharing ({share.viewers} watching)
+                </button>
+              ) : (
+                <button className="tab" onClick={() => onShare(room.name, Object.keys(room.online))}>
+                  Share screen
+                </button>
+              )}
               <button className="tab" onClick={() => copy(room.invite)}>
                 {copied === room.invite ? "Copied!" : "Copy invite"}
               </button>
@@ -98,6 +113,13 @@ export function Chat({ state, error, onSelect, onSay, onAdd, onLeave }: Props) {
                 {leaving === room.name ? "Click again to leave" : "Leave"}
               </button>
             </header>
+            {share.watching.length > 0 && (
+              <div className="stage">
+                {share.watching.map((screen) => (
+                  <Video key={screen.id} screen={screen} />
+                ))}
+              </div>
+            )}
             <div className="lines">
               {room.lines.map((line, index) =>
                 line.from ? (

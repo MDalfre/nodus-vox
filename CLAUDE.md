@@ -59,7 +59,17 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 - Full mesh (everyone sends to everyone). Opus at ~32-48 kbps per stream.
 - Planned libs: cpal (capture/playback) + opus, with a jitter buffer.
 
-### Screen sharing
+### Media today: WebRTC in the window (decided to get something usable soon)
+
+- `app/src/share.ts` uses WebView2's WebRTC: capture, H.264, bandwidth control and playback.
+- The core only carries the handshake: `Command::Signal` / `Event::Signal`, encrypted with the room
+  key and addressed to one member. Video goes directly between the two, never through the server.
+- One connection per viewer (the sharer encodes and uploads once **per viewer**), 720p30, up to
+  4 Mbps each. Fine for 2-3 viewers. The tree below is still the plan for larger groups.
+- A public STUN server (Cloudflare) tells each side its public address; it sees IPs, nothing else.
+  No TURN: if a direct connection is impossible, there is no video.
+
+### Screen sharing (target design)
 
 - Encode **ONCE** (hardware encoder, preferably NVENC; the developer has an RTX 5070) and forward the
   same packets. Like an SFU, but distributed among friends.
@@ -97,6 +107,8 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 - [ ] 3.5 A first UI (moved ahead of voice to have something to show friends)
   - [x] 3.5.1 Core split from the terminal (commands in, events out)
   - [x] 3.5.2 Simple Tauri window in `app/`, depending on this library
+- [ ] 6a. First screen sharing for 2-3 friends over WebRTC, moved ahead of voice (the group wants to
+      try it): works between windows on one PC, **pending a test between two real networks**
 - [ ] 4. Voice between 2 people (cpal + opus + jitter buffer)
 - [ ] 5. Mesh voice with the whole group
 - [ ] 6. Screen sharing: capture + single encode (NVENC) + forwarding tree + simulcast

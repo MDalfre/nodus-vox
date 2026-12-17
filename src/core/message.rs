@@ -1,6 +1,7 @@
 //! What travels inside the room, encrypted with the room key.
 
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce, aead::Aead};
+use libp2p::PeerId;
 
 const NONCE_LEN: usize = 24;
 pub const MAX_NICK_CHARS: usize = 24;
@@ -10,6 +11,11 @@ pub enum Content {
     /// "I am here", sent when someone joins, so that they learn our nickname.
     Hello,
     Text(String),
+    /// Data for one member's app, such as a video connection offer. The core does not read it.
+    Signal {
+        to: PeerId,
+        data: String,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -59,15 +65,23 @@ pub fn valid_nick(text: &str) -> Option<String> {
         .then_some(nick)
 }
 
-/// Layout: kind (1 byte), nickname length (1 byte), nickname, text.
+/// Layout: kind (1 byte), nickname length (1 byte), nickname, body.
+/// The body of a signal is: recipient length (1 byte), recipient PeerId, data.
 fn encode(message: &Message) -> Vec<u8> {
-    let (kind, text) = match &message.content {
-        Content::Hello => (0, ""),
-        Content::Text(text) => (1, text.as_str()),
+    let (kind, body) = match &message.content {
+        Content::Hello => (0, Vec::new()),
+        Content::Text(text) => (1, text.as_bytes().to_vec()),
+        Content::Signal { to, data } => {
+            let to = to.to_bytes();
+            let mut body = vec![to.len() as u8];
+            body.extend_from_slice(&to);
+            body.extend_from_slice(data.as_bytes());
+            (2, body)
+        }
     };
     let mut bytes = vec![kind, message.nick.len() as u8];
     bytes.extend_from_slice(message.nick.as_bytes());
-    bytes.extend_from_slice(text.as_bytes());
+    bytes.extend_from_slice(&body);
     bytes
 }
 
@@ -79,6 +93,14 @@ fn decode(bytes: &[u8]) -> Option<Message> {
     let content = match kind {
         0 => Content::Hello,
         1 => Content::Text(clean(&String::from_utf8_lossy(text))),
+        2 => {
+            let (to_len, rest) = text.split_first()?;
+            let (to, data) = rest.split_at_checked(usize::from(*to_len))?;
+            Content::Signal {
+                to: PeerId::from_bytes(to).ok()?,
+                data: String::from_utf8(data.to_vec()).ok()?,
+            }
+        }
         _ => return None,
     };
     Some(Message {
@@ -112,6 +134,20 @@ mod tests {
         assert_ne!(first, cipher.seal(&hi()).unwrap());
         assert_eq!(RoomCipher::new([8; 32]).open(&first), None);
         assert_eq!(cipher.open(b"short"), None);
+    }
+
+    #[test]
+    fn a_signal_keeps_its_line_breaks() {
+        let cipher = RoomCipher::new([7; 32]);
+        let message = Message {
+            content: Content::Signal {
+                to: PeerId::random(),
+                data: "v=0\r\no=- 1\r\n".to_string(),
+            },
+            ..hi()
+        };
+        let payload = cipher.seal(&message).unwrap();
+        assert_eq!(cipher.open(&payload), Some(message));
     }
 
     #[test]

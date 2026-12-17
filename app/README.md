@@ -24,6 +24,9 @@ Without `--no-bundle` it also builds an installer.
 
 ## Notes
 
+- **Share screen** sends your screen (720p30) to everyone online in the room, one upload per viewer.
+  Tick "share audio" in the system picker to send the sound too. Double click a video for full
+  screen. The connection is direct; finding each side's public address uses Cloudflare's STUN server.
 - It uses the same profile as the terminal client (`%APPDATA%\nodusvox`). `NODUSVOX_HOME` picks
   another folder and `PORT` another port, to run two instances on one PC.
 - "Server IP" accepts `1.2.3.4`, `1.2.3.4:4001` or a full multiaddr, and replaces the server of
