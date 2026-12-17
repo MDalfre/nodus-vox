@@ -54,8 +54,11 @@ pub struct Node {
 }
 
 struct Server {
-    id: PeerId,
+    /// Unknown until the first connection when only the IP was given.
+    id: Option<PeerId>,
     address: Multiaddr,
+    /// The dial in progress, to recognise its outcome.
+    dialing: Option<ConnectionId>,
     /// The "listener" that represents our reservation on the server's relay.
     relay_listener: Option<ListenerId>,
 }
@@ -161,10 +164,11 @@ impl Worker {
     /// Starts taking part in a saved room.
     fn enter(&mut self, saved: &SavedRoom, new: bool) -> Result<()> {
         let invite = saved.invite()?;
-        let server = match self.server_override.clone().or(invite.server.clone()) {
-            Some(address) => Some(self.add_server(address)?),
-            None => None,
-        };
+        let server = self
+            .server_override
+            .clone()
+            .or(invite.server.clone())
+            .map(|address| self.add_server(address));
         let room = Room::new(saved.name.clone(), &invite, server)?;
         self.swarm
             .behaviour_mut()
@@ -179,23 +183,32 @@ impl Worker {
         Ok(())
     }
 
-    /// Rooms often share a server: each one is kept only once.
-    fn add_server(&mut self, address: Multiaddr) -> Result<PeerId> {
-        let id = address
+    /// Rooms often share a server: each one is kept only once. Returns its index.
+    fn add_server(&mut self, mut address: Multiaddr) -> usize {
+        let id = match address.iter().last() {
+            Some(Protocol::P2p(id)) => {
+                address.pop();
+                Some(id)
+            }
+            _ => None,
+        };
+        let existing = self
+            .servers
             .iter()
-            .find_map(|part| match part {
-                Protocol::P2p(id) => Some(id),
-                _ => None,
-            })
-            .context("the server address must end in /p2p/<PeerId>")?;
-        if !self.servers.iter().any(|server| server.id == id) {
+            .position(|server| server.address == address || (id.is_some() && server.id == id));
+        existing.unwrap_or_else(|| {
             self.servers.push(Server {
                 id,
                 address,
+                dialing: None,
                 relay_listener: None,
             });
-        }
-        Ok(id)
+            self.servers.len() - 1
+        })
+    }
+
+    fn is_server(&self, peer: &PeerId) -> bool {
+        self.servers.iter().any(|server| server.id == Some(*peer))
     }
 
     fn handle_command(&mut self, command: Command) {
@@ -254,7 +267,7 @@ impl Worker {
         behaviour
             .kad
             .stop_providing(&kad::RecordKey::new(&room.topic.to_string()));
-        if let Some(server) = room.server {
+        if let Some(server) = room.server.and_then(|index| self.servers[index].id) {
             behaviour.rendezvous.unregister(room.namespace, server);
         }
         self.profile.remove_room(name);
@@ -453,18 +466,28 @@ impl Worker {
     /// For each room: connects to its server if needed; otherwise renews our registration and
     /// asks who is there.
     fn refresh_rendezvous(&mut self) {
-        for server in &self.servers {
-            if !self.swarm.is_connected(&server.id) {
-                let dial = DialOpts::peer_id(server.id)
+        for server in &mut self.servers {
+            let connected = server.id.is_some_and(|id| self.swarm.is_connected(&id));
+            if connected || server.dialing.is_some() {
+                continue;
+            }
+            let dial = match server.id {
+                Some(id) => DialOpts::peer_id(id)
                     .addresses(vec![server.address.clone()])
-                    .build();
-                // An error here only means a dial is already in progress.
-                let _ = self.swarm.dial(dial);
+                    .build(),
+                None => DialOpts::unknown_peer_id()
+                    .address(server.address.clone())
+                    .build(),
+            };
+            let connection = dial.connection_id();
+            // An error here only means a dial is already in progress.
+            if self.swarm.dial(dial).is_ok() {
+                server.dialing = Some(connection);
             }
         }
 
         for room in &self.rooms {
-            let Some(server) = room.server else {
+            let Some(server) = room.server.and_then(|index| self.servers[index].id) else {
                 continue;
             };
             if !self.swarm.is_connected(&server) {
@@ -491,11 +514,18 @@ impl Worker {
     /// Asks each server for a relay slot, so that others can reach us through it.
     fn reserve_relay_slots(&mut self) {
         for server in &mut self.servers {
-            if server.relay_listener.is_some() || !self.swarm.is_connected(&server.id) {
+            let Some(id) = server.id else {
+                continue;
+            };
+            if server.relay_listener.is_some() || !self.swarm.is_connected(&id) {
                 continue;
             }
             // "<server address>/p2p-circuit" means "listen through this server".
-            let circuit = server.address.clone().with(Protocol::P2pCircuit);
+            let circuit = server
+                .address
+                .clone()
+                .with(Protocol::P2p(id))
+                .with(Protocol::P2pCircuit);
             match self.swarm.listen_on(circuit) {
                 Ok(listener) => server.relay_listener = Some(listener),
                 Err(error) => {
@@ -566,6 +596,12 @@ impl Worker {
                     relayed: endpoint.is_relayed(),
                     address: endpoint.get_remote_address().clone(),
                 });
+                for server in &mut self.servers {
+                    if server.dialing == Some(connection_id) {
+                        server.dialing = None;
+                        server.id = Some(peer_id);
+                    }
+                }
                 // An address we dialed successfully is worth remembering.
                 if endpoint.is_dialer() {
                     self.add_address(peer_id, endpoint.get_remote_address().clone());
@@ -590,14 +626,29 @@ impl Worker {
                 self.links.remove(&connection_id);
                 if num_established == 0 {
                     for index in 0..self.rooms.len() {
-                        if self.rooms[index].server == Some(peer_id) {
+                        let server = self.rooms[index].server;
+                        if server.is_some_and(|i| self.servers[i].id == Some(peer_id)) {
                             self.rooms[index].registered = false;
                         }
                         self.friend_left(index, peer_id);
                     }
                 }
             }
-            SwarmEvent::OutgoingConnectionError { peer_id, error, .. } => {
+            SwarmEvent::OutgoingConnectionError {
+                peer_id,
+                connection_id,
+                error,
+            } => {
+                if let Some(server) = self
+                    .servers
+                    .iter_mut()
+                    .find(|server| server.dialing == Some(connection_id))
+                {
+                    server.dialing = None;
+                    let warning = format!("cannot reach the server at {}", server.address);
+                    self.warn(warning);
+                    return;
+                }
                 // Remembered friends are often just offline: not worth a line every 15 s.
                 if !peer_id.is_some_and(|peer| self.is_known(&peer)) {
                     let who = peer_id.map_or_else(|| "?".to_string(), |p| short_id(&p));
@@ -637,7 +688,7 @@ impl Worker {
             }
             // The server tells us how it sees us. Behind a router, that is the public address.
             ClientBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })
-                if self.servers.iter().any(|server| server.id == peer_id) =>
+                if self.is_server(&peer_id) =>
             {
                 if !self.relay_first && !is_loopback(&info.observed_addr) {
                     self.swarm.add_external_address(info.observed_addr);

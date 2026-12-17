@@ -1,9 +1,16 @@
 //! A room is just a secret key. The invite code carries it, plus the server to meet at.
 
-use std::{fmt, str::FromStr};
+use std::{
+    fmt,
+    net::{IpAddr, SocketAddr},
+    str::FromStr,
+};
 
-use libp2p::Multiaddr;
+use anyhow::{Context, Result};
+use libp2p::{Multiaddr, multiaddr::Protocol};
 use sha2::{Digest, Sha256};
+
+const DEFAULT_SERVER_PORT: u16 = 4001;
 
 /// Marks the code as a NodusVox invite, version 1.
 const PREFIX: &str = "nv1";
@@ -67,9 +74,34 @@ impl FromStr for Invite {
     }
 }
 
+/// What a person types in the "server" field: an IP, `IP:port` or a full multiaddr.
+pub fn parse_server(text: &str) -> Result<Multiaddr> {
+    let text = text.trim();
+    if text.starts_with('/') {
+        return text.parse().context("invalid server address");
+    }
+    let socket = match text.parse::<IpAddr>() {
+        Ok(ip) => SocketAddr::new(ip, DEFAULT_SERVER_PORT),
+        Err(_) => text
+            .parse::<SocketAddr>()
+            .context("the server must be an IP, IP:port or a multiaddr")?,
+    };
+    Ok(Multiaddr::from(socket.ip())
+        .with(Protocol::Udp(socket.port()))
+        .with(Protocol::QuicV1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_can_be_typed_as_just_an_ip() {
+        let parsed = |text| parse_server(text).unwrap().to_string();
+        assert_eq!(parsed(" 1.2.3.4 "), "/ip4/1.2.3.4/udp/4001/quic-v1");
+        assert_eq!(parsed("1.2.3.4:5000"), "/ip4/1.2.3.4/udp/5000/quic-v1");
+        assert!(parse_server("my server").is_err());
+    }
 
     #[test]
     fn code_round_trips_with_and_without_server() {
