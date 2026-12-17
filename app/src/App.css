@@ -58,7 +58,9 @@ details label { margin-top: 8px; }
 .voicebar { display: grid; gap: 6px; border-top: 1px solid #34363f; padding-top: 8px; }
 .voicebar + .log { margin-top: 0; }
 meter { width: 100%; }
-.members span { margin-left: 6px; font-size: 0.8rem; }
+.icon { width: 1.1em; height: 1.1em; flex: none; vertical-align: -0.2em; }
+.members .icon { margin-left: 6px; color: #9497a6; }
+.share, .voicebar button { display: flex; align-items: center; justify-content: center; gap: 6px; }
 header { flex-wrap: wrap; }
 aside section .room { width: 100%; }
 .members { padding: 4px 0 2px 14px; }
