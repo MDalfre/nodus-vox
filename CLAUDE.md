@@ -46,8 +46,11 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 
 - A room is a random 32-byte secret key. Its hash is the meeting topic (on rendezvous or the
   Kademlia DHT), and the key can also encrypt the room content.
-- Invite code = `nv1` + base58(key + optional server multiaddr), or `nv2` + base58(key + room name +
-  optional server) so that friends get the same room name. A plain code, not a URL: a
+- Invite code = `nv3` + base58(16-byte seed, flags, optional name, optional server), about 43
+  characters: the 32-byte room key is a SHA-256 of the seed, the server is 4 bytes (IPv4 on port
+  4001; its PeerId is left out, the client learns it on the first connection) and friends get the
+  same room name. Older `nv1`/`nv2` codes (full 32-byte key) are still accepted and rooms made with
+  them keep showing them. A plain code, not a URL: a
   `nodusvox://` link only makes sense once an installer registers the scheme (Tauri). Sent once to
   each friend; the app keeps the rooms in a local list and joins them automatically on startup, like
   Discord's server list. Nobody "hosts" the room.
