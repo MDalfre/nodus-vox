@@ -60,7 +60,7 @@ impl Invite {
     /// Default local name of a room, when the user does not choose one.
     pub fn short_name(&self) -> String {
         let topic = self.topic();
-        format!("room-{}", &topic[topic.len() - 6..])
+        format!("channel-{}", &topic[topic.len() - 6..])
     }
 }
 

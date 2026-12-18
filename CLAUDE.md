@@ -42,7 +42,7 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 - When hole punching fails between two friends, media goes through a third reachable friend
   (peer-to-peer media relay), not through the server.
 
-### Rooms
+### Rooms (called "channels" in everything users read; code and protocol keep `room`)
 
 - A room is a random 32-byte secret key. Its hash is the meeting topic (on rendezvous or the
   Kademlia DHT), and the key can also encrypt the room content.

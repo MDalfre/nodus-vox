@@ -85,19 +85,23 @@ impl Screen {
         match word {
             "" => {}
             "/help" => println!(
-                "/rooms                 list your rooms\n\
-                 /room <name>           type into another room\n\
-                 /create <name>         create a room\n\
-                 /join <invite> [name]  join a room\n\
-                 /leave <name>          leave and forget a room"
+                "/channels               list your channels
+\
+                 /channel <name>         type into another channel
+\
+                 /create <name>          create a channel
+\
+                 /join <invite> [name]   join a channel
+\
+                 /leave <name>           leave and forget a channel"
             ),
-            "/rooms" => self.list(),
-            "/room" => {
+            "/channels" | "/rooms" => self.list(),
+            "/channel" | "/room" => {
                 if self.rooms.iter().any(|room| room.name == rest) {
                     self.current = rest.to_string();
                     println!("Now typing into \"{rest}\"");
                 } else {
-                    println!("No room called \"{rest}\"");
+                    println!("No channel called \"{rest}\"");
                 }
             }
             "/create" => match valid_nick(rest) {
@@ -168,7 +172,7 @@ impl Screen {
                 if self.current.is_empty() || self.wanted.as_ref() == Some(&room) {
                     self.current = room.clone();
                 }
-                println!("In room \"{room}\"");
+                println!("In channel \"{room}\"");
                 if new {
                     println!("Invite code for your friends:\n\n{invite}\n");
                 }
@@ -187,7 +191,7 @@ impl Screen {
                 if let Some(online) = self.online(&room) {
                     online.insert(friend.id);
                 }
-                println!("{}* {friend} is in the room", self.label(&room));
+                println!("{}* {friend} is in the channel", self.label(&room));
             }
             Event::FriendLeft { room, friend } => {
                 if let Some(online) = self.online(&room) {

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Copy, Exit, Mic, Screen, Stop } from "./icons";
+import { Copy, Exit, Hash, Mic, Plus, Screen, Stop } from "./icons";
 import logo from "./logo.svg";
 import { Members, Person, short } from "./Members";
 import { RoomChoice, RoomFields, useRoomChoice } from "./RoomForm";
@@ -109,13 +109,14 @@ export function Chat(props: Props) {
           <img src={logo} alt="" />
           NodusV
         </h1>
-        <h2>Rooms</h2>
+        <h2>Channels</h2>
         {state.rooms.map((r) => (
           <section key={r.name}>
             <button
-              className={r.name === state.current ? "room active" : "room"}
+              className={r.name === state.current ? "channel active" : "channel"}
               onClick={() => onSelect(r.name)}
             >
+              <Hash />
               {r.name}
             </button>
             {props.active.includes(r.name) && (
@@ -126,11 +127,12 @@ export function Chat(props: Props) {
             )}
           </section>
         ))}
-        <button className="quiet" onClick={() => setAdding(!adding)}>
-          {adding ? "Cancel" : "+ Add room"}
+        <button className="add-channel" onClick={() => setAdding(!adding)}>
+          <Plus />
+          {adding ? "Cancel" : "Add channel"}
         </button>
         {adding && (
-          <form onSubmit={add}>
+          <form className="card" onSubmit={add}>
             <RoomFields form={form} />
             <button className="primary">OK</button>
           </form>
@@ -148,14 +150,17 @@ export function Chat(props: Props) {
         {room ? (
           <>
             <header>
-              <strong>{room.name}</strong>
+              <strong>
+                <Hash />
+                {room.name}
+              </strong>
               <button className="quiet" title="Copy invite" onClick={() => copy(room.invite)}>
                 <Copy />
                 {copied === room.invite && "Copied!"}
               </button>
               <button
                 className="quiet"
-                title="Leave room"
+                title="Leave channel"
                 onClick={() => {
                   if (leaving !== room.name) return setLeaving(room.name);
                   onLeave(room.name);
@@ -242,7 +247,7 @@ export function Chat(props: Props) {
             </form>
           </>
         ) : (
-          <p className="hint">Add a room to start talking.</p>
+          <p className="hint">Add a channel to start talking.</p>
         )}
       </main>
     </div>

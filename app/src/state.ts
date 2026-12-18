@@ -58,7 +58,7 @@ export function reducer(state: State, action: Action): State {
     }
     case "friendJoined":
       return update(state, action.room, (room) =>
-        addLine({ text: `${action.name} is in the room` })({
+        addLine({ text: `${action.name} is in the channel` })({
           ...room,
           online: { ...room.online, [action.id]: action.name },
         }),

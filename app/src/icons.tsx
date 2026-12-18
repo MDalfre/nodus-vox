@@ -50,6 +50,18 @@ export const Screen = () => (
   </Icon>
 );
 
+export const Hash = () => (
+  <Icon>
+    <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />
+  </Icon>
+);
+
+export const Plus = () => (
+  <Icon>
+    <path d="M12 5v14M5 12h14" />
+  </Icon>
+);
+
 export const Copy = () => (
   <Icon>
     <rect x="9" y="9" width="12" height="12" rx="2" />

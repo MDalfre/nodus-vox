@@ -21,7 +21,7 @@ struct Cli {
     #[command(flatten)]
     chat: ChatArgs,
 
-    /// Folder with your identity and rooms (default: your user data folder)
+    /// Folder with your identity and channels (default: your user data folder)
     #[arg(long, global = true, env = "NODUSVOX_HOME", value_name = "FOLDER")]
     profile: Option<PathBuf>,
 }
@@ -29,23 +29,24 @@ struct Cli {
 // Like a Kotlin `sealed class`: each variant carries its own arguments.
 #[derive(Subcommand)]
 enum Command {
-    /// Create a room, save it and print its invite code
+    /// Create a channel, save it and print its invite code
     Create {
-        /// Your local name for the room
+        /// Your local name for the channel
         name: String,
     },
-    /// Save a room from an invite code and open the chat
+    /// Save a channel from an invite code and open the chat
     Join {
         /// Invite code received from a friend
         invite: Invite,
 
-        /// Your local name for the room
+        /// Your local name for the channel
         #[arg(long)]
         name: Option<String>,
     },
-    /// List your rooms and their invite codes
-    Rooms,
-    /// Remove a room from your list
+    /// List your channels and their invite codes
+    #[command(alias = "rooms")]
+    Channels,
+    /// Remove a channel from your list
     Leave { name: String },
 }
 
@@ -97,7 +98,8 @@ fn parse_address(text: &str) -> Result<Multiaddr, String> {
 
 /// Room names follow the same rules as nicknames.
 fn room_name(text: &str) -> Result<String> {
-    valid_nick(text).with_context(|| format!("a room name needs 1 to {MAX_NICK_CHARS} characters"))
+    valid_nick(text)
+        .with_context(|| format!("a channel name needs 1 to {MAX_NICK_CHARS} characters"))
 }
 
 #[tokio::main]
@@ -112,10 +114,10 @@ async fn main() -> Result<()> {
         Some(Command::Create { name }) => {
             let (name, invite) = profile.create_room(room_name(&name)?, chat.server)?;
             if invite.server.is_none() {
-                println!("No --server given: this room only works on the local network.\n");
+                println!("No --server given: this channel only works on the local network.\n");
             }
             store.save(&profile)?;
-            println!("Room \"{name}\" saved. Invite code for your friends:\n\n{invite}");
+            println!("Channel \"{name}\" saved. Invite code for your friends:\n\n{invite}");
             return Ok(());
         }
         Some(Command::Join { invite, name }) => {
@@ -124,7 +126,7 @@ async fn main() -> Result<()> {
             store.save(&profile)?;
             Some(name)
         }
-        Some(Command::Rooms) => {
+        Some(Command::Channels) => {
             println!("Profile: {}", store.folder().display());
             for room in &profile.rooms {
                 println!("\n{}\n{}", room.name, room.invite);
@@ -133,7 +135,7 @@ async fn main() -> Result<()> {
         }
         Some(Command::Leave { name }) => {
             if !profile.remove_room(&name) {
-                bail!("you have no room called \"{name}\"");
+                bail!("you have no channel called \"{name}\"");
             }
             store.save(&profile)?;
             println!("Removed \"{name}\".");
@@ -142,7 +144,7 @@ async fn main() -> Result<()> {
     };
 
     if profile.rooms.is_empty() {
-        bail!("no rooms yet: use `nodusvox create <name>` or `nodusvox join <invite>`");
+        bail!("no channels yet: use `nodusvox create <name>` or `nodusvox join <invite>`");
     }
 
     let mut keyboard = terminal::keyboard();

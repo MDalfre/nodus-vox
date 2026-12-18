@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Hash } from "./icons";
 
 export type SavedRoom = { name: string; invite: string };
 
@@ -70,9 +71,9 @@ export function RoomFields({ form, starting, savedRooms = [] }: Props) {
   return (
     <>
       <div className="tabs">
-        {savedRooms.length > 0 && tab("saved", "My rooms")}
+        {savedRooms.length > 0 && tab("saved", "My channels")}
         {tab("join", "Join with invite")}
-        {tab("create", "Create room")}
+        {tab("create", "Create channel")}
       </div>
       {form.kind === "saved" && (
         <>
@@ -81,9 +82,10 @@ export function RoomFields({ form, starting, savedRooms = [] }: Props) {
               <li key={room.name}>
                 <button
                   type="button"
-                  className={room.name === form.room ? "room active" : "room"}
+                  className={room.name === form.room ? "channel active" : "channel"}
                   onClick={() => form.setRoom(room.name)}
                 >
+                  <Hash />
                   <span>{room.name}</span>
                   <small>{room.invite.slice(0, 10)}…</small>
                 </button>
@@ -116,7 +118,7 @@ export function RoomFields({ form, starting, savedRooms = [] }: Props) {
       {form.kind === "create" && (
         <>
           <label>
-            Room name
+            Channel name
             <input
               value={form.name}
               onChange={(e) => form.setName(e.target.value)}

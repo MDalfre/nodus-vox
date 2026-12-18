@@ -10,7 +10,7 @@ This repository holds the core library and terminal client (root) and the deskto
 
 Requires [Rust](https://rustup.rs) (and, on Windows, the Visual Studio C++ build tools).
 
-Create a room. It is saved, and an invite code to send to your friends is printed:
+Create a channel. It is saved, and an invite code to send to your friends is printed:
 
 ```powershell
 cargo run -- create friends --server <server address>
@@ -22,20 +22,20 @@ A friend joins with that code, only the first time:
 cargo run -- join <invite> --name friends
 ```
 
-From then on, just open the app: it joins all your saved rooms.
+From then on, just open the app: it joins all your saved channels.
 
 ```powershell
 cargo run
 ```
 
-In the chat, `/room <name>` chooses where you type and `/rooms` lists them. `/create <name>`,
-`/join <invite> [name]` and `/leave <name>` manage rooms without restarting. `cargo run -- rooms`
+In the chat, `/channel <name>` chooses where you type and `/channels` lists them. `/create <name>`,
+`/join <invite> [name]` and `/leave <name>` manage channels without restarting. `cargo run -- channels`
 shows the invite codes again.
 
-Only people with the code can read the chat: messages are encrypted with the room key, which the
+Only people with the code can read the chat: messages are encrypted with the channel key, which the
 server never sees.
 
-Your identity, nickname and rooms are saved in `%APPDATA%\nodusvox`. Keep it private.
+Your identity, nickname and channels are saved in `%APPDATA%\nodusvox`. Keep it private.
 
 ### The server
 

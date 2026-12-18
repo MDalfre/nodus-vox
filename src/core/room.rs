@@ -29,7 +29,7 @@ impl Room {
         Ok(Self {
             name,
             namespace: rendezvous::Namespace::new(topic.clone())
-                .context("room topic is too long")?,
+                .context("channel topic is too long")?,
             topic: gossipsub::IdentTopic::new(topic),
             cipher: RoomCipher::new(invite.key),
             server,

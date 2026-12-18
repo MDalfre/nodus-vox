@@ -46,7 +46,7 @@ impl SavedRoom {
     pub fn invite(&self) -> Result<Invite> {
         self.invite
             .parse()
-            .map_err(|error| anyhow::anyhow!("room \"{}\": {error}", self.name))
+            .map_err(|error| anyhow::anyhow!("channel \"{}\": {error}", self.name))
     }
 }
 
@@ -74,7 +74,7 @@ impl Profile {
             .enumerate()
             .any(|(index, room)| room.name == name && Some(index) != existing);
         if taken {
-            bail!("you already have another room called \"{name}\": choose another --name");
+            bail!("you already have another channel called \"{name}\": choose another --name");
         }
 
         let room = SavedRoom {

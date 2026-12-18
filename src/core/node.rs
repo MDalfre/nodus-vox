@@ -309,7 +309,10 @@ impl Worker {
     fn join(&mut self, invite: &Invite, name: Option<String>) -> Result<()> {
         let topic = gossipsub::IdentTopic::new(invite.topic()).hash();
         if let Some(index) = self.room_with_topic(&topic) {
-            anyhow::bail!("you are already in that room: {}", self.rooms[index].name);
+            anyhow::bail!(
+                "you are already in that channel: {}",
+                self.rooms[index].name
+            );
         }
         let name = self.profile.add_room(name, invite)?;
         self.store.save(&self.profile)?;
@@ -327,7 +330,7 @@ impl Worker {
             .rooms
             .iter()
             .position(|room| room.name == name)
-            .with_context(|| format!("you have no room called \"{name}\""))?;
+            .with_context(|| format!("you have no channel called \"{name}\""))?;
         let room = self.rooms.remove(index);
         let behaviour = self.swarm.behaviour_mut();
         behaviour.gossipsub.unsubscribe(&room.topic);
@@ -345,14 +348,16 @@ impl Worker {
 
     fn send(&mut self, room: String, content: Content) {
         let result = match self.rooms.iter().position(|r| r.name == room) {
-            Some(index) if !self.rooms[index].active => Err("you are not in that room".to_string()),
+            Some(index) if !self.rooms[index].active => {
+                Err("you are not in that channel".to_string())
+            }
             Some(index) => self.publish(index, content).map_err(|error| match error {
                 gossipsub::PublishError::NoPeersSubscribedToTopic => {
-                    "nobody in the room yet".to_string()
+                    "nobody in the channel yet".to_string()
                 }
                 other => other.to_string(),
             }),
-            None => Err("no such room".to_string()),
+            None => Err("no such channel".to_string()),
         };
         if let Err(reason) = result {
             self.emit(Event::NotSent { room, reason });
@@ -892,7 +897,7 @@ impl Worker {
                 self.warn(format!("the server refused our registration: {error:?}"));
             }
             rendezvous::client::Event::DiscoverFailed { error, .. } => {
-                self.warn(format!("the server could not list the room: {error:?}"));
+                self.warn(format!("the server could not list the channel: {error:?}"));
             }
             rendezvous::client::Event::Expired { .. } => {}
         }

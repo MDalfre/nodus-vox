@@ -138,7 +138,7 @@ fn signal(app: State<'_, App>, room: String, to: String, data: String) -> Result
 
 #[tauri::command]
 fn create_room(app: State<'_, App>, name: String) -> Result<(), String> {
-    let name = valid_nick(&name).ok_or("Give the room a name")?;
+    let name = valid_nick(&name).ok_or("Give the channel a name")?;
     send(&app, Command::CreateRoom { name })
 }
 
