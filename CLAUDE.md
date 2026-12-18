@@ -155,6 +155,11 @@ No ports/traits: the two enums are the contract. `core/mod.rs` lists all an adap
 - Clients dial direct and relayed addresses at once. After a hole punch, the relayed connection is
   closed only once the direct one is 5 s old: closing right away left one side with no connection,
   and gossipsub forgot the peer.
+- DCUtR only punches towards candidates reported by identify (what the server sees us as). A
+  public-looking IPv4 on a local interface is therefore NOT claimed as external at startup:
+  libp2p skips the candidate if we claimed it first, and the other side then fails with "Protocol
+  error" (an empty address list). The Network log shows "The server sees you as ..." and, on a
+  failed punch, "our addresses at the time".
 - Test flags: `--relay-first` (start through the relay) and `--no-hole-punch` (stay on it). On one
   PC, DCUtR works over 127.0.0.1, which checks the protocol but not real NAT traversal.
 

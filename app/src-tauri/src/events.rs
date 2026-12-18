@@ -102,6 +102,7 @@ impl From<Event> for UiEvent {
                 log(format!("Found {} through the {via}", short_id(&peer)))
             }
             Event::Registered { room } => log(format!("Registered on the server: {room}")),
+            Event::PublicAddress { address } => log(format!("The server sees you as {address}")),
             Event::RelayReady => log("Reachable through the server's relay".to_string()),
             Event::HolePunch { peer, error: None } => {
                 log(format!("Hole punch with {} succeeded", short_id(&peer)))

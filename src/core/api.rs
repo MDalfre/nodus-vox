@@ -96,6 +96,10 @@ pub enum Event {
         room: String,
     },
     RelayReady,
+    /// How the server sees us: our public address.
+    PublicAddress {
+        address: Multiaddr,
+    },
     /// `error` is `None` when the hole punch worked.
     HolePunch {
         peer: PeerId,

@@ -648,7 +648,11 @@ impl Worker {
                     self.emit(Event::Listening {
                         address: address.clone(),
                     });
-                    if !self.relay_first && !is_loopback(&address) {
+                    // A public-looking address on one of our own interfaces (a VPN, or no router
+                    // in between) is left for the server to confirm: libp2p only reports what the
+                    // server sees as a hole punching candidate if we have not claimed it already,
+                    // and with no candidates the other side refuses the hole punch.
+                    if !self.relay_first && !is_loopback(&address) && !is_public_ipv4(&address) {
                         self.swarm.add_external_address(address);
                     }
                 }
@@ -773,6 +777,9 @@ impl Worker {
             ClientBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })
                 if self.is_server(&peer_id) =>
             {
+                self.emit(Event::PublicAddress {
+                    address: info.observed_addr.clone(),
+                });
                 if !self.relay_first && !is_loopback(&info.observed_addr) {
                     self.swarm.add_external_address(info.observed_addr);
                 }
@@ -806,10 +813,22 @@ impl Worker {
             ClientBehaviourEvent::Dcutr(dcutr::Event {
                 remote_peer_id,
                 result,
-            }) => self.emit(Event::HolePunch {
-                peer: remote_peer_id,
-                error: result.err().map(|error| error.to_string()),
-            }),
+            }) => {
+                let error = result.err().map(|error| error.to_string());
+                if error.is_some() {
+                    // What we offered the other side to punch towards.
+                    let ours: Vec<String> = self
+                        .swarm
+                        .external_addresses()
+                        .map(ToString::to_string)
+                        .collect();
+                    self.warn(format!("our addresses at the time: {}", ours.join(", ")));
+                }
+                self.emit(Event::HolePunch {
+                    peer: remote_peer_id,
+                    error,
+                });
+            }
             ClientBehaviourEvent::Kad(kad::Event::OutboundQueryProgressed {
                 result:
                     kad::QueryResult::GetProviders(Ok(kad::GetProvidersOk::FoundProviders {
@@ -909,6 +928,14 @@ fn is_relayed(address: &Multiaddr) -> bool {
     address
         .iter()
         .any(|part| matches!(part, Protocol::P2pCircuit))
+}
+
+/// `true` for an IPv4 address that is not private, loopback or link-local.
+fn is_public_ipv4(address: &Multiaddr) -> bool {
+    address.iter().any(|part| {
+        matches!(part, Protocol::Ip4(ip)
+            if !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified()))
+    })
 }
 
 /// `true` for 127.0.0.1 addresses, which are useless to other machines.
