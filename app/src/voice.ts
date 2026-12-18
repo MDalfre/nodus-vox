@@ -171,9 +171,12 @@ export class Voice {
     if (this.mine?.room === room) this.greet(id, "v-join");
   }
 
+  /** The text link closed; a live voice connection runs on its own and is kept (see share.ts). */
   friendLeft(room: string, id: string) {
     if (this.mine?.room === room) this.mine.audience.delete(id);
-    if (this.members.get(id)?.room === room) this.forget(id);
+    const member = this.members.get(id);
+    const state = member?.pc?.connectionState;
+    if (member?.room === room && state !== "connected" && state !== "connecting") this.forget(id);
   }
 
   roomLeft(room: string) {

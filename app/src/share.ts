@@ -51,6 +51,11 @@ type Incoming = {
   media?: MediaStream;
 };
 
+/** A WebRTC connection that is up or coming up. */
+function isLive(pc?: RTCPeerConnection) {
+  return pc?.connectionState === "connected" || pc?.connectionState === "connecting";
+}
+
 export class ScreenShare {
   private outgoing?: Outgoing;
   private incoming = new Map<string, Incoming>();
@@ -116,12 +121,18 @@ export class ScreenShare {
     if (this.outgoing?.room === room) this.announce(id);
   }
 
+  /**
+   * The text link to a friend closed. That alone says nothing about the video, which runs on its
+   * own direct connection: a relayed text link is cut every so often. A live video connection is
+   * kept; a real departure ends it through a `leave`/`stop` signal or the connection failing.
+   */
   friendLeft(room: string, id: string) {
     if (this.outgoing?.room === room) {
       this.outgoing.audience.delete(id);
-      this.dropViewer(id);
+      if (!isLive(this.outgoing.viewers.get(id))) this.dropViewer(id);
     }
-    if (this.incoming.get(id)?.room === room) this.forget(id);
+    const incoming = this.incoming.get(id);
+    if (incoming?.room === room && !isLive(incoming.pc)) this.forget(id);
   }
 
   roomLeft(room: string) {
