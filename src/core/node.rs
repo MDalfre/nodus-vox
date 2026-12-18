@@ -44,6 +44,8 @@ pub struct Config {
     pub relay_first: bool,
     pub hole_punch: bool,
     pub port: u16,
+    /// Enter every saved room at once. Otherwise they wait for `Command::SetActive`.
+    pub join_all: bool,
 }
 
 /// What an adapter holds. Dropping `commands` shuts the node down.
@@ -78,6 +80,7 @@ struct Worker {
     nick: String,
     server_override: Option<Multiaddr>,
     relay_first: bool,
+    join_all: bool,
     /// Open connections, to know when a relayed one is no longer needed.
     links: HashMap<ConnectionId, Link>,
     /// Direct addresses of the peers we are connected to, to be remembered if they are friends.
@@ -109,6 +112,7 @@ pub fn start(config: Config, store: Store, mut profile: Profile) -> Result<Node>
         nick,
         server_override: config.server,
         relay_first: config.relay_first,
+        join_all: config.join_all,
         links: HashMap::new(),
         addresses: HashMap::new(),
         store,
@@ -170,16 +174,74 @@ impl Worker {
             .or(invite.server.clone())
             .map(|address| self.add_server(address));
         let room = Room::new(saved.name.clone(), &invite, server)?;
-        self.swarm
-            .behaviour_mut()
-            .gossipsub
-            .subscribe(&room.topic)?;
         self.rooms.push(room);
+        let index = self.rooms.len() - 1;
         self.emit(Event::RoomJoined {
             room: saved.name.clone(),
             invite,
             new,
         });
+        if self.join_all {
+            self.activate(index)?;
+        }
+        Ok(())
+    }
+
+    /// Becomes visible in a room: subscribes, says hello to whoever is already there and looks
+    /// for the others.
+    fn activate(&mut self, index: usize) -> Result<()> {
+        let room = &mut self.rooms[index];
+        if room.active {
+            return Ok(());
+        }
+        room.active = true;
+        let topic = room.topic.clone();
+        self.swarm.behaviour_mut().gossipsub.subscribe(&topic)?;
+        // Fails when nobody is there yet; whoever arrives later asks for it.
+        let _ = self.publish(index, Content::Hello);
+        self.refresh_rendezvous();
+        self.search_dht();
+        Ok(())
+    }
+
+    /// Leaves a room without forgetting it: friends see us go and we stop hearing from it.
+    fn deactivate(&mut self, index: usize) {
+        let room = &mut self.rooms[index];
+        if !room.active {
+            return;
+        }
+        room.active = false;
+        room.registered = false;
+        let topic = room.topic.clone();
+        let namespace = room.namespace.clone();
+        let members = std::mem::take(&mut room.nicks);
+        let name = room.name.clone();
+        let server = room.server.and_then(|server| self.servers[server].id);
+
+        let behaviour = self.swarm.behaviour_mut();
+        behaviour.gossipsub.unsubscribe(&topic);
+        behaviour
+            .kad
+            .stop_providing(&kad::RecordKey::new(&topic.to_string()));
+        if let Some(server) = server {
+            behaviour.rendezvous.unregister(namespace, server);
+        }
+        for (id, nick) in members {
+            self.emit(Event::FriendLeft {
+                room: name.clone(),
+                friend: Friend { id, nick },
+            });
+        }
+    }
+
+    fn set_active(&mut self, wanted: &[String]) -> Result<()> {
+        for index in 0..self.rooms.len() {
+            if wanted.contains(&self.rooms[index].name) {
+                self.activate(index)?;
+            } else {
+                self.deactivate(index);
+            }
+        }
         Ok(())
     }
 
@@ -223,6 +285,7 @@ impl Worker {
             }
             Command::CreateRoom { name } => self.create(name),
             Command::Join { invite, name } => self.join(&invite, name),
+            Command::SetActive { rooms } => self.set_active(&rooms),
             Command::Leave { room } => self.leave(&room),
         };
         if let Err(error) = result {
@@ -282,6 +345,7 @@ impl Worker {
 
     fn send(&mut self, room: String, content: Content) {
         let result = match self.rooms.iter().position(|r| r.name == room) {
+            Some(index) if !self.rooms[index].active => Err("you are not in that room".to_string()),
             Some(index) => self.publish(index, content).map_err(|error| match error {
                 gossipsub::PublishError::NoPeersSubscribedToTopic => {
                     "nobody in the room yet".to_string()
@@ -323,6 +387,9 @@ impl Worker {
             return;
         };
         let room = &mut self.rooms[index];
+        if !room.active {
+            return;
+        }
         // Ignores whatever was not encrypted with the room key.
         let Some(message) = room.cipher.open(payload) else {
             return;
@@ -445,7 +512,7 @@ impl Worker {
             return;
         }
         let kad = &mut self.swarm.behaviour_mut().kad;
-        for room in &self.rooms {
+        for room in self.rooms.iter().filter(|room| room.active) {
             let key = kad::RecordKey::new(&room.topic.to_string());
             // Fails only when the local store is full, far beyond a handful of rooms.
             let _ = kad.start_providing(key.clone());
@@ -497,7 +564,7 @@ impl Worker {
             }
         }
 
-        for room in &self.rooms {
+        for room in self.rooms.iter().filter(|room| room.active) {
             let Some(server) = room.server.and_then(|index| self.servers[index].id) else {
                 continue;
             };
@@ -750,6 +817,7 @@ impl Worker {
             // Someone arrived: introduce ourselves.
             ClientBehaviourEvent::Gossipsub(gossipsub::Event::Subscribed { topic, .. }) => {
                 if let Some(room) = self.room_with_topic(&topic)
+                    && self.rooms[room].active
                     && let Err(error) = self.publish(room, Content::Hello)
                 {
                     self.warn(format!("could not say hello: {error}"));

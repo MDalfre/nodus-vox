@@ -142,6 +142,10 @@ No ports/traits: the two enums are the contract. `core/mod.rs` lists all an adap
 - The content published on gossipsub is `24-byte random nonce + encrypted message`. The message id
   is the hash of that content; the random nonce keeps two identical "hi" from being dropped. The
   server and relay only ever see the topic hash and ciphertext.
+- A saved room is either active (subscribed, visible to friends, receiving) or only in the list.
+  `Config.join_all` (terminal: true) enters all of them; the window sends `Command::SetActive` so
+  that we are only in the room being looked at, plus any with voice, a shared or a watched screen.
+  Messages sent to a room we are not in are not received.
 - Nicknames are self-declared and travel inside each encrypted message; shown as `nick (short id)`.
 - One identity per profile: two instances on the same PC need different `--profile` and `--port`.
 - Rendezvous registrations last 60 s and are renewed every 15 s. A client that just closed may

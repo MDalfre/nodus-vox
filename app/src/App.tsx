@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { Chat } from "./Chat";
 import { RoomChoice } from "./RoomForm";
 import { Saved, Setup } from "./Setup";
@@ -52,6 +52,18 @@ export default function App() {
     return () => void unlisten.then((stop) => stop());
   }, [screens, voice]);
 
+  // We are only in the room we are looking at, plus any where something is going on.
+  const active = useMemo(() => {
+    const rooms = new Set([state.current, voiceState.room, share.sharing]);
+    share.screens.filter((s) => s.status !== "offered").forEach((s) => rooms.add(s.room));
+    return [...rooms].filter((room): room is string => !!room).sort();
+  }, [state.current, voiceState.room, share.sharing, share.screens]);
+  const activeKey = active.join("\n");
+
+  useEffect(() => {
+    if (online) void invoke("set_active", { rooms: activeKey ? activeKey.split("\n") : [] });
+  }, [online, activeKey]);
+
   /** Calls Rust and shows the error, if any. */
   async function call(command: string, args: Record<string, unknown>) {
     try {
@@ -90,6 +102,7 @@ export default function App() {
   return (
     <Chat
       state={state}
+      active={active}
       error={error || voiceState.error || share.error}
       nick={nick}
       share={share}

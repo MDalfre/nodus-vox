@@ -79,6 +79,8 @@ fn launch(nick: &str, server: &str, port: u16) -> Result<Node, String> {
         relay_first: false,
         hole_punch: true,
         port,
+        // The window decides which rooms to be in, so that friends only see us where we are.
+        join_all: false,
     };
     core::start(config, store, profile).map_err(text_of)
 }
@@ -148,6 +150,11 @@ fn join_room(app: State<'_, App>, invite: String, name: String) -> Result<(), St
 }
 
 #[tauri::command]
+fn set_active(app: State<'_, App>, rooms: Vec<String>) -> Result<(), String> {
+    send(&app, Command::SetActive { rooms })
+}
+
+#[tauri::command]
 fn leave_room(app: State<'_, App>, room: String) -> Result<(), String> {
     send(&app, Command::Leave { room })
 }
@@ -169,6 +176,7 @@ pub fn run() {
             create_room,
             join_room,
             leave_room,
+            set_active,
             check_invite
         ])
         .run(tauri::generate_context!())

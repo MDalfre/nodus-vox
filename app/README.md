@@ -24,6 +24,8 @@ Without `--no-bundle` it also builds an installer.
 
 ## Notes
 
+- You are only "in" the room you have open (plus the one with your voice or screen sharing):
+  friends in other rooms do not see you online there, and you do not receive what they say.
 - **Join voice** enters the voice channel of the room: everyone in it hears each other (direct
   connections). Pick the microphone under "Voice connected"; click a friend's name to change their
   volume (0-200%, only for you). Use headphones for the best result.

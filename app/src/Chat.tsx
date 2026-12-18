@@ -11,6 +11,8 @@ import { VoicePanel } from "./VoicePanel";
 
 type Props = {
   state: State;
+  /** Rooms we are in now; the others are only in the list. */
+  active: string[];
   nick: string;
   error: string;
   share: ShareState;
@@ -116,10 +118,12 @@ export function Chat(props: Props) {
             >
               {r.name}
             </button>
-            <Members
-              people={people(r)}
-              onVolume={(id, volume) => voiceControls.setVolume(id, volume)}
-            />
+            {props.active.includes(r.name) && (
+              <Members
+                people={people(r)}
+                onVolume={(id, volume) => voiceControls.setVolume(id, volume)}
+              />
+            )}
           </section>
         ))}
         <button className="quiet" onClick={() => setAdding(!adding)}>

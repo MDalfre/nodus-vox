@@ -159,6 +159,7 @@ async fn main() -> Result<()> {
         relay_first: chat.relay_first,
         hole_punch: !chat.no_hole_punch,
         port: chat.port,
+        join_all: true,
     };
     let node = core::start(config, store, profile)?;
     terminal::run(node, keyboard, current).await

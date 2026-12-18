@@ -14,6 +14,9 @@ pub struct Room {
     pub cipher: RoomCipher,
     /// Where this room meets, if anywhere besides the local network.
     pub server: Option<usize>,
+    /// Whether we are in it now: subscribed, visible to friends and receiving. A saved room that is
+    /// not active is only a name in our list.
+    pub active: bool,
     /// Only used to report "registered" once per connection.
     pub registered: bool,
     /// Nicknames of the friends who have said something (or hello).
@@ -30,6 +33,7 @@ impl Room {
             topic: gossipsub::IdentTopic::new(topic),
             cipher: RoomCipher::new(invite.key),
             server,
+            active: false,
             registered: false,
             nicks: HashMap::new(),
         })

@@ -27,6 +27,11 @@ pub enum Command {
         invite: Invite,
         name: Option<String>,
     },
+    /// The rooms we want to be in. Every other saved room is left, without forgetting it, and
+    /// friends see us go.
+    SetActive {
+        rooms: Vec<String>,
+    },
     /// Leaves a room and forgets it.
     Leave {
         room: String,
