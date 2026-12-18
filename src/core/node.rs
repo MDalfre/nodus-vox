@@ -85,6 +85,10 @@ struct Worker {
     links: HashMap<ConnectionId, Link>,
     /// Direct addresses of the peers we are connected to, to be remembered if they are friends.
     addresses: HashMap<PeerId, Vec<Multiaddr>>,
+    /// How the server last saw us, to report only changes.
+    public_address: Option<Multiaddr>,
+    /// Friends the DHT found that we are still trying to reach, to report each only once.
+    searching: HashSet<PeerId>,
     store: Store,
     profile: Profile,
     events: UnboundedSender<Event>,
@@ -115,6 +119,8 @@ pub fn start(config: Config, store: Store, mut profile: Profile) -> Result<Node>
         join_all: config.join_all,
         links: HashMap::new(),
         addresses: HashMap::new(),
+        public_address: None,
+        searching: HashSet::new(),
         store,
         profile,
         events: event_sender,
@@ -532,7 +538,9 @@ impl Worker {
                 continue;
             }
             // No addresses here: the `kad` behaviour supplies the ones it learned.
-            if self.swarm.dial(DialOpts::peer_id(peer).build()).is_ok() {
+            if self.swarm.dial(DialOpts::peer_id(peer).build()).is_ok()
+                && self.searching.insert(peer)
+            {
                 self.emit(Event::Discovered {
                     peer,
                     via: Discovery::Dht,
@@ -678,6 +686,7 @@ impl Worker {
                 endpoint,
                 ..
             } => {
+                self.searching.remove(&peer_id);
                 self.emit(Event::Connected {
                     peer: peer_id,
                     relayed: endpoint.is_relayed(),
@@ -743,7 +752,10 @@ impl Worker {
                 }
             }
             SwarmEvent::IncomingConnectionError { error, .. } => {
-                self.warn(format!("incoming connection failed: {error}"));
+                // A friend's loopback address (127.0.0.1) sent us to ourselves: harmless noise.
+                if !error.to_string().contains("Local peer ID") {
+                    self.warn(format!("incoming connection failed: {error}"));
+                }
             }
             SwarmEvent::Behaviour(event) => self.handle_protocol_event(event),
             // Other events don't matter for now.
@@ -777,9 +789,12 @@ impl Worker {
             ClientBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })
                 if self.is_server(&peer_id) =>
             {
-                self.emit(Event::PublicAddress {
-                    address: info.observed_addr.clone(),
-                });
+                if self.public_address.as_ref() != Some(&info.observed_addr) {
+                    self.public_address = Some(info.observed_addr.clone());
+                    self.emit(Event::PublicAddress {
+                        address: info.observed_addr.clone(),
+                    });
+                }
                 if !self.relay_first && !is_loopback(&info.observed_addr) {
                     self.swarm.add_external_address(info.observed_addr);
                 }
