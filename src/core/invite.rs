@@ -256,7 +256,7 @@ mod tests {
 
     #[test]
     fn code_round_trips_with_and_without_server() {
-        let server = "/ip4/15.228.59.142/udp/4001/quic-v1".parse().unwrap();
+        let server = "/ip4/1.2.3.4/udp/4001/quic-v1".parse().unwrap();
         for server in [None, Some(server)] {
             let invite = Invite::generate(server).unwrap();
             assert_eq!(invite.to_string().parse(), Ok(invite));
@@ -272,11 +272,11 @@ mod tests {
 
     #[test]
     fn the_short_code_is_short_and_round_trips() {
-        let default = "/ip4/15.228.59.142/udp/4001/quic-v1";
+        let default = "/ip4/1.2.3.4/udp/4001/quic-v1";
         let servers = [
             None,
             Some(default),
-            Some("/ip4/15.228.59.142/udp/5000/quic-v1"),
+            Some("/ip4/1.2.3.4/udp/5000/quic-v1"),
             Some("/ip6/::1/udp/4001/quic-v1"),
         ];
         for server in servers {
