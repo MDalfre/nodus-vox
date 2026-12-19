@@ -13,6 +13,7 @@ No accounts. No company in the middle listening. Just you and your friends.
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-0f1416?style=flat-square&logo=rust)](https://www.rust-lang.org)
 [![Tauri](https://img.shields.io/badge/window-Tauri%202-0f1416?style=flat-square&logo=tauri)](https://tauri.app)
 [![libp2p](https://img.shields.io/badge/network-libp2p-0f1416?style=flat-square)](https://libp2p.io)
+[![License: MIT](https://img.shields.io/badge/license-MIT-0f1416?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/MDalfre/nodus-vox/releases/latest) ·
 [How it works](#how-it-works) ·
@@ -182,6 +183,10 @@ npm run tauri dev
 - [`app/README.md`](app/README.md): the desktop window, building the installer.
 - [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md): the terminal client, the server and testing several
   instances on one PC.
+
+## License
+
+[MIT](LICENSE): use it, change it, share it.
 
 <div align="center">
 <br />

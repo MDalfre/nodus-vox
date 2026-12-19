@@ -3,6 +3,7 @@ name = "nodus-vox-app"
 version = "0.2.0"
 description = "NodusVox desktop app"
 edition = "2024"
+license = "MIT"
 
 [lib]
 # The suffix keeps the library name different from the binary (needed on Windows).
