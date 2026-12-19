@@ -19,7 +19,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Check that the tag matches the app version
         shell: pwsh
@@ -29,7 +29,7 @@ jobs:
             throw "Tag ${{ github.ref_name }} does not match version $version in tauri.conf.json"
           }
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -45,10 +45,21 @@ jobs:
         working-directory: app
         run: npm ci
 
+      # A secret pasted from a text editor easily ends with a line break, which the key decoder
+      # rejects ("Invalid symbol 10"): pass the key on without surrounding whitespace.
+      - name: Prepare the signing key
+        shell: pwsh
+        env:
+          RAW_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          $key = $env:RAW_KEY.Trim()
+          if (-not $key) { throw "The TAURI_SIGNING_PRIVATE_KEY secret is empty" }
+          Write-Output "::add-mask::$key"
+          "TAURI_SIGNING_PRIVATE_KEY=$key" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: app
