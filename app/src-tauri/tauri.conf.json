@@ -19,7 +19,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "PUBLIC_KEY_PENDING",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdBNjJBOTk5OTg3RDc2RkYKUldUL2RuMlltYWxpZXNodEpkd1dxNE5MOXlucWxSY0w2TlhaSHMvcXVla3BXYW43cGxXNDZ4bzMK",
       "endpoints": ["https://github.com/MDalfre/nodus-vox/releases/latest/download/latest.json"],
       "windows": { "installMode": "passive" }
     }
