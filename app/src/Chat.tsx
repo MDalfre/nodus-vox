@@ -10,6 +10,8 @@ import { ShareState } from "./share";
 import { Room, ServerStatus, State } from "./state";
 import { Video } from "./Video";
 import { Voice, VoiceState } from "./voice";
+import { Settings } from "./Settings";
+import { UserBar } from "./UserBar";
 import { VoicePanel } from "./VoicePanel";
 
 type Props = {
@@ -17,7 +19,6 @@ type Props = {
   /** Rooms we are in now; the others are only in the list. */
   active: string[];
   nick: string;
-  error: string;
   share: ShareState;
   voice: VoiceState;
   voiceControls: Voice;
@@ -79,6 +80,7 @@ export function Chat(props: Props) {
   const [adding, setAdding] = useState(false);
   const [leaving, setLeaving] = useState("");
   const [menu, setMenu] = useState<{ room: string; place: MenuPlace }>();
+  const [settings, setSettings] = useState(false);
   const closeMenu = useCallback(() => setMenu(undefined), []);
   const toast = useToast();
   const form = useRoomChoice("join");
@@ -159,57 +161,61 @@ export function Chat(props: Props) {
           NodusV
         </h1>
         <ServerBadge status={state.server} />
-        <h2>Channels</h2>
-        {state.rooms.map((r) => (
-          <section key={r.name}>
-            <button
-              className={r.name === state.current ? "channel active" : "channel"}
-              onClick={() => onSelect(r.name)}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                setMenu({ room: r.name, place: { x: event.clientX, y: event.clientY } });
-              }}
-            >
-              <Hash />
-              {r.name}
-            </button>
-            {props.active.includes(r.name) && (
-              <Members
-                people={people(r)}
-                onVolume={(id, volume) => voiceControls.setVolume(id, volume)}
-              />
-            )}
-          </section>
-        ))}
-        {adding ? (
-          <form className="card" onSubmit={add} aria-label="Add channel">
-            <div className="card-title">
-              <b>Add channel</b>
+        <nav className="channels" aria-labelledby="channels-title">
+          <h2 id="channels-title">Channels</h2>
+          {state.rooms.map((r) => (
+            <section key={r.name}>
               <button
-                type="button"
-                className="quiet icon-button"
-                aria-label="Close"
-                title="Close"
-                onClick={() => setAdding(false)}
+                className={r.name === state.current ? "channel active" : "channel"}
+                onClick={() => onSelect(r.name)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  setMenu({ room: r.name, place: { x: event.clientX, y: event.clientY } });
+                }}
               >
-                <Close />
+                <Hash />
+                {r.name}
               </button>
-            </div>
-            <RoomFields form={form} />
-            <button className="primary">{form.kind === "create" ? "Create" : "Join"}</button>
-          </form>
-        ) : (
-          <button className="add-channel" onClick={() => setAdding(true)}>
-            <Plus />
-            Add channel
-          </button>
-        )}
+              {props.active.includes(r.name) && (
+                <Members
+                  people={people(r)}
+                  onVolume={(id, volume) => voiceControls.setVolume(id, volume)}
+                />
+              )}
+            </section>
+          ))}
+          {adding ? (
+            <form className="card" onSubmit={add} aria-label="Add channel">
+              <div className="card-title">
+                <b>Add channel</b>
+                <button
+                  type="button"
+                  className="quiet icon-button"
+                  aria-label="Close"
+                  title="Close"
+                  onClick={() => setAdding(false)}
+                >
+                  <Close />
+                </button>
+              </div>
+              <RoomFields form={form} />
+              <button className="primary">{form.kind === "create" ? "Create" : "Join"}</button>
+            </form>
+          ) : (
+            <button className="add-channel" onClick={() => setAdding(true)}>
+              <Plus />
+              Add channel
+            </button>
+          )}
+        </nav>
         <div className="bottom">
           {voice.room && <VoicePanel state={voice} controls={voiceControls} />}
-          <details>
-            <summary>Network log</summary>
-            <pre>{state.log.join("\n")}</pre>
-          </details>
+          <UserBar
+            nick={props.nick}
+            voice={voice}
+            controls={voiceControls}
+            onSettings={() => setSettings(true)}
+          />
         </div>
       </aside>
 
@@ -298,7 +304,6 @@ export function Chat(props: Props) {
               <Lines lines={room.lines} />
               <div ref={bottom} />
             </div>
-            {props.error && <p className="error">{props.error}</p>}
             <form className="composer" onSubmit={send}>
               <input
                 value={text}
@@ -315,6 +320,15 @@ export function Chat(props: Props) {
         )}
       </main>
       {menu && <Menu items={menuItems(menu.room)} place={menu.place} onClose={closeMenu} />}
+      {settings && (
+        <Settings
+          nick={props.nick}
+          voice={voice}
+          controls={voiceControls}
+          log={state.log}
+          onClose={() => setSettings(false)}
+        />
+      )}
       {leaving && (
         <Confirm
           title={`Leave #${leaving}?`}

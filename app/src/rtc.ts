@@ -16,3 +16,6 @@ export function candidates(pc: RTCPeerConnection) {
     check();
   });
 }
+
+/** Shows an error to the user. `cause` is the original exception, to recognise known ones. */
+export type ReportError = (text: string, cause?: unknown) => void;

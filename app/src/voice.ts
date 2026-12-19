@@ -2,7 +2,7 @@
 
 import { Microphone, openMicrophone } from "./microphone";
 import { Playback } from "./playback";
-import { candidates, ICE, SendSignal } from "./rtc";
+import { candidates, ICE, ReportError, SendSignal } from "./rtc";
 
 /**
  * Who enters says `v-join`; whoever is already there answers `v-here`. Each entry has a random
@@ -26,10 +26,11 @@ export type VoiceState = {
   /** Room whose voice channel we are in, if any. */
   room?: string;
   muted: boolean;
+  /** Hearing nobody (which also mutes us, as in Discord). */
+  deafened: boolean;
   members: Record<string, VoiceMember>;
   /** The chosen microphone; empty for the system's default. */
   microphone: string;
-  error: string;
 };
 
 const MICROPHONE_KEY = "nodusvox.microphone";
@@ -38,9 +39,9 @@ const VOLUMES_KEY = "nodusvox.volumes";
 
 export const silent: VoiceState = {
   muted: false,
+  deafened: false,
   members: {},
   microphone: localStorage.getItem(MICROPHONE_KEY) ?? "",
-  error: "",
 };
 
 /** Above this audio level, someone counts as speaking. */
@@ -60,14 +61,17 @@ export class Voice {
   private mine?: Mine;
   private members = new Map<string, Member>();
   private muted = false;
+  private deafened = false;
+  /** Whether we were muted before deafening, to go back to it. */
+  private mutedBeforeDeafen = false;
   private joining = false;
-  private error = "";
   private microphone = silent.microphone;
   private volumes: Record<string, number> = JSON.parse(localStorage.getItem(VOLUMES_KEY) ?? "{}");
 
   constructor(
     private send: SendSignal,
     private changed: (state: VoiceState) => void,
+    private report: ReportError,
   ) {}
 
   async join(room: string, friends: string[]) {
@@ -78,10 +82,10 @@ export class Voice {
       const mic = await openMicrophone(this.microphone);
       mic.setEnabled(!this.muted);
       this.mine = { room, session: crypto.randomUUID(), mic, audience: new Set() };
-      this.error = mic.filtered ? "" : "The noise filter could not start; using the basic one.";
+      if (!mic.filtered) this.report("The noise filter could not start; using the basic one.");
       friends.forEach((id) => this.greet(id, "v-join"));
     } catch (e) {
-      this.error = `Could not use the microphone: ${(e as Error).message}`;
+      this.report(`Could not use the microphone: ${(e as Error).message}`, e);
     } finally {
       this.joining = false;
       this.publish();
@@ -100,10 +104,31 @@ export class Voice {
     this.publish();
   }
 
+  /** Unmuting while deafened brings the sound back too, as in Discord. */
   toggleMute() {
-    this.muted = !this.muted;
+    if (this.deafened) {
+      this.mutedBeforeDeafen = false;
+      return this.toggleDeafen();
+    }
+    this.setMuted(!this.muted);
+  }
+
+  toggleDeafen() {
+    this.deafened = !this.deafened;
+    this.members.forEach((member) => member.audio?.setDeafened(this.deafened));
+    if (this.deafened) {
+      this.mutedBeforeDeafen = this.muted;
+      this.setMuted(true);
+    } else {
+      this.setMuted(this.mutedBeforeDeafen);
+    }
+  }
+
+  private setMuted(muted: boolean) {
+    const changed = this.muted !== muted;
+    this.muted = muted;
     const mine = this.mine;
-    if (mine) {
+    if (mine && changed) {
       mine.mic.setEnabled(!this.muted);
       mine.audience.forEach((id) =>
         this.signal(mine.room, id, { kind: "v-mute", session: mine.session, muted: this.muted }),
@@ -131,8 +156,7 @@ export class Voice {
       mine.mic.stop();
       mine.mic = mic;
     } catch (e) {
-      this.error = `Could not use that microphone: ${(e as Error).message}`;
-      this.publish();
+      this.report(`Could not use that microphone: ${(e as Error).message}`, e);
     }
   }
 
@@ -218,8 +242,7 @@ export class Voice {
           await limitBitrate(member.pc);
       }
     } catch (e) {
-      this.error = `Voice connection failed: ${e}`;
-      this.publish();
+      this.report(`Voice connection failed: ${e}`, e);
     }
   }
 
@@ -252,9 +275,9 @@ export class Voice {
       const id = [...this.members].find(([, other]) => other === member)?.[0] ?? "";
       member.audio?.stop();
       member.audio = new Playback(event.streams[0], this.volumes[id] ?? 1);
+      member.audio.setDeafened(this.deafened);
       member.audio.play().catch((e) => {
-        this.error = `Could not play a friend's voice: ${e.message}`;
-        this.publish();
+        this.report(`Could not play a friend's voice: ${e.message}`, e);
       });
     };
     pc.onconnectionstatechange = () => {
@@ -309,6 +332,7 @@ export class Voice {
     this.changed({
       room: this.mine?.room,
       muted: this.muted,
+      deafened: this.deafened,
       members: Object.fromEntries(
         [...this.members].map(([id, { room, muted, failed }]) => [
           id,
@@ -316,7 +340,6 @@ export class Voice {
         ]),
       ),
       microphone: this.microphone,
-      error: this.error,
     });
   }
 }

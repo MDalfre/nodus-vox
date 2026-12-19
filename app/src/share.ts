@@ -1,7 +1,7 @@
 // Screen sharing over WebRTC (built into WebView2). The room only carries the handshake: the video
 // goes straight from the sharer to each viewer, never through the NodusVox server.
 
-import { candidates, ICE, SendSignal } from "./rtc";
+import { candidates, ICE, ReportError, SendSignal } from "./rtc";
 
 /**
  * The sharer announces it is `live`; a viewer asks to `watch`; then they exchange `offer` and
@@ -25,10 +25,9 @@ export type ShareState = {
   sharing?: string;
   viewers: number;
   screens: Screen[];
-  error: string;
 };
 
-export const idle: ShareState = { viewers: 0, screens: [], error: "" };
+export const idle: ShareState = { viewers: 0, screens: [] };
 
 const MAX_BITRATE = 4_000_000;
 
@@ -59,11 +58,11 @@ function isLive(pc?: RTCPeerConnection) {
 export class ScreenShare {
   private outgoing?: Outgoing;
   private incoming = new Map<string, Incoming>();
-  private error = "";
 
   constructor(
     private send: SendSignal,
     private changed: (state: ShareState) => void,
+    private report: ReportError,
   ) {}
 
   /** Opens the system picker and tells everyone in `friends` that we are live. */
@@ -78,12 +77,12 @@ export class ScreenShare {
       });
     } catch (e) {
       // Closing the picker is not an error worth showing.
-      if ((e as Error).name !== "NotAllowedError") this.fail(`Could not capture the screen: ${e}`);
+      if ((e as Error).name !== "NotAllowedError")
+        this.fail(`Could not capture the screen: ${e}`, e);
       return;
     }
     const share = crypto.randomUUID();
     this.outgoing = { room, share, media, audience: new Set(), viewers: new Map() };
-    this.error = "";
     // The system's own "stop sharing" button.
     media.getVideoTracks()[0].onended = () => this.stop();
     friends.forEach((id) => this.announce(id));
@@ -104,7 +103,6 @@ export class ScreenShare {
     const incoming = this.incoming.get(id);
     if (!incoming) return;
     incoming.wanted = true;
-    this.error = "";
     this.signal(incoming.room, id, { kind: "watch", share: incoming.share });
     this.publish();
   }
@@ -269,8 +267,8 @@ export class ScreenShare {
     this.publish();
   }
 
-  private fail(error: string) {
-    this.error = error;
+  private fail(error: string, cause?: unknown) {
+    this.report(error, cause);
     this.publish();
   }
 
@@ -286,7 +284,6 @@ export class ScreenShare {
         media,
         status: media ? "watching" : wanted ? "connecting" : "offered",
       })),
-      error: this.error,
     });
   }
 }

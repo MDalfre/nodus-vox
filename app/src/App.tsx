@@ -1,14 +1,23 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Chat } from "./Chat";
 import { RoomChoice } from "./RoomForm";
 import { Saved, Setup } from "./Setup";
 import { silent, Voice } from "./voice";
 import { idle, ScreenShare } from "./share";
 import { Action, initialState, NodeEvent, reducer } from "./state";
+import { errorToast } from "./errors";
 import { ToastContext, Toasts, useToastList } from "./toasts";
 import "./App.css";
+
+/** Which part of the app a failed command belongs to, for the toast. */
+const SOURCES: Record<string, string> = {
+  join_room: "Channel",
+  create_room: "Channel",
+  leave_room: "Channel",
+  say: "Chat",
+};
 
 /** `Omit` that keeps a union a union (the plain one would merge its members). */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -24,13 +33,20 @@ export default function App() {
   );
   const [saved, setSaved] = useState<Saved>();
   const [online, setOnline] = useState(false);
+  // Read by `call` right after going online, before React has redrawn with the new state.
+  const isOnline = useRef(false);
   const [error, setError] = useState("");
   const [nick, setNick] = useState("");
-  const [share, setShare] = useState(idle);
-  const [screens] = useState(() => new ScreenShare(sendSignal, setShare));
-  const [voiceState, setVoiceState] = useState(silent);
-  const [voice] = useState(() => new Voice(sendSignal, setVoiceState));
   const toasts = useToastList();
+  const { push } = toasts;
+  const [share, setShare] = useState(idle);
+  const [screens] = useState(
+    () => new ScreenShare(sendSignal, setShare, (text, e) => push(errorToast("Screen", text, e))),
+  );
+  const [voiceState, setVoiceState] = useState(silent);
+  const [voice] = useState(
+    () => new Voice(sendSignal, setVoiceState, (text, e) => push(errorToast("Voice", text, e))),
+  );
 
   useEffect(() => {
     const unlisten = listen<NodeEvent>("node-event", ({ payload }) => {
@@ -73,14 +89,18 @@ export default function App() {
     if (online) void invoke("set_active", { rooms: activeKey ? activeKey.split("\n") : [] });
   }, [online, activeKey]);
 
-  /** Calls Rust and shows the error, if any. */
+  /**
+   * Calls Rust and shows the error, if any: next to the form on the first screen, as a toast once
+   * we are in.
+   */
   async function call(command: string, args: Record<string, unknown>) {
     try {
       await invoke(command, args);
       setError("");
       return true;
     } catch (e) {
-      setError(String(e));
+      if (isOnline.current) push(errorToast(SOURCES[command] ?? "Network", String(e)));
+      else setError(String(e));
       return false;
     }
   }
@@ -102,6 +122,7 @@ export default function App() {
     if (!(await call("start", { nick, server }))) return;
     setNick(nick);
     setOnline(true);
+    isOnline.current = true;
     if (choice.kind === "saved") dispatch({ type: "select", room: choice.room });
     else await add(choice);
   }
@@ -119,7 +140,6 @@ export default function App() {
       <Chat
         state={state}
         active={active}
-        error={error || voiceState.error || share.error}
         nick={nick}
         share={share}
         voice={voiceState}

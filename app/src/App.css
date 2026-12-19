@@ -71,8 +71,10 @@ form { display: grid; gap: 12px; }
 
 /* Sidebar */
 .chat { display: grid; grid-template-columns: 250px 1fr; height: 100vh; }
-aside { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--panel); overflow-y: auto; }
+aside { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 0; background: var(--panel); min-height: 0; }
 aside > * { flex: none; }
+/* Only the channel list scrolls; the user bar stays at the bottom. */
+aside > .channels { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin: 0 -12px; padding: 0 12px 8px; }
 .channel { width: 100%; justify-content: flex-start; gap: 8px; padding: 7px 10px; background: none; border-color: transparent; color: var(--muted); font-weight: 500; text-align: left; }
 .channel .icon { opacity: 0.6; }
 .channel:hover { background: color-mix(in srgb, var(--raised) 65%, transparent); border-color: transparent; color: var(--text); }
@@ -120,11 +122,22 @@ em { font: 700 0.6rem/1 sans-serif; background: var(--danger); color: #fff; bord
 .member .link .icon { color: inherit; }
 .link.relayed { color: #e5b84d; }
 .link.none { color: #ff8a8e; }
-.bottom { margin-top: auto; display: grid; gap: 10px; }
-.voicebar { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
-.voicebar b { display: block; color: var(--accent); }
-.voicebar label { font-size: 0.8rem; min-width: 0; }
-.voicebar select { padding: 5px 6px; min-width: 0; }
+.bottom { display: grid; margin: 0 -12px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 45%, var(--panel)); }
+.voicebar { display: grid; gap: 6px; padding: 10px 12px 8px; border-bottom: 1px solid var(--line); }
+.voice-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.voice-status p { margin: 0; min-width: 0; line-height: 1.3; }
+.voice-status b { display: block; color: var(--accent); font-size: 0.85rem; }
+.voice-status small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.userbar { display: flex; align-items: center; gap: 2px; padding: 8px 8px 8px 12px; }
+.userbar .avatar { margin-right: 6px; background: var(--accent); color: var(--ink); }
+.userbar .name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.userbar .off { color: #ff8a8e; }
+.settings { width: min(440px, calc(100vw - 32px)); padding: 20px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.settings[open] { display: grid; gap: 16px; }
+.settings::backdrop { background: rgb(0 0 0 / 0.55); }
+.settings h2 { font-size: 1.05rem; letter-spacing: 0; text-transform: none; color: var(--text); }
+.settings input:disabled { color: var(--muted); cursor: not-allowed; }
+.settings pre { max-height: 220px; overflow-y: auto; padding: 8px; background: var(--bg); border-radius: 6px; }
 meter { width: 100%; height: 6px; }
 meter::-webkit-meter-bar { background: var(--raised); border: 0; height: 6px; }
 meter::-webkit-meter-optimum-value { background: var(--accent); }
