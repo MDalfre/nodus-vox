@@ -1,5 +1,16 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { AddPerson, Close, Hash, Mic, More, Plus, Screen, Stop } from "./icons";
+import {
+  AddPerson,
+  Close,
+  Hash,
+  Mic,
+  More,
+  PhoneOff,
+  Plus,
+  Screen,
+  SidebarToggle,
+  Stop,
+} from "./icons";
 import logo from "./logo.svg";
 import { Lines } from "./Lines";
 import { Confirm, Menu, MenuItem, MenuPlace } from "./menu";
@@ -52,15 +63,41 @@ const SERVER: Record<ServerStatus, { label: string; tone: string; detail: string
   },
 };
 
-/** A dot and a word for how we reach the server. */
-function ServerBadge({ status }: { status: ServerStatus }) {
+/** A dot and a word for how we reach the server; only the dot when `compact`. */
+function ServerBadge({ status, compact }: { status: ServerStatus; compact?: boolean }) {
   const { label, tone, detail } = SERVER[status];
   return (
-    <p className={`server ${tone}`} title={detail} role="status">
+    <p
+      className={`server ${tone}`}
+      title={compact ? `${label}: ${detail}` : detail}
+      role="status"
+      aria-label={compact ? label : undefined}
+    >
       <span className="dot" />
-      {label}
+      {!compact && label}
     </p>
   );
+}
+
+const SIDEBAR_KEY = "nodusvox.sidebarCollapsed";
+
+/** Whether the sidebar is folded to a column of icons. Remembered, and toggled with Ctrl+B. */
+function useCollapsed() {
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "1");
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_KEY, collapsed ? "1" : "0");
+  }, [collapsed]);
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        setCollapsed((value) => !value);
+      }
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, []);
+  return [collapsed, setCollapsed] as const;
 }
 
 /** Ids of who is talking, refreshed a few times per second. */
@@ -81,6 +118,7 @@ export function Chat(props: Props) {
   const [leaving, setLeaving] = useState("");
   const [menu, setMenu] = useState<{ room: string; place: MenuPlace }>();
   const [settings, setSettings] = useState(false);
+  const [collapsed, setCollapsed] = useCollapsed();
   const closeMenu = useCallback(() => setMenu(undefined), []);
   const toast = useToast();
   const form = useRoomChoice("join");
@@ -154,70 +192,148 @@ export function Chat(props: Props) {
   }
 
   return (
-    <div className="chat">
-      <aside>
-        <h1 className="brand">
-          <img src={logo} alt="" />
-          NodusV
-        </h1>
-        <ServerBadge status={state.server} />
-        <nav className="channels" aria-labelledby="channels-title">
-          <h2 id="channels-title">Channels</h2>
-          {state.rooms.map((r) => (
-            <section key={r.name}>
-              <button
-                className={r.name === state.current ? "channel active" : "channel"}
-                onClick={() => onSelect(r.name)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  setMenu({ room: r.name, place: { x: event.clientX, y: event.clientY } });
-                }}
-              >
-                <Hash />
-                {r.name}
-              </button>
-              {props.active.includes(r.name) && (
-                <Members
-                  people={people(r)}
-                  onVolume={(id, volume) => voiceControls.setVolume(id, volume)}
-                />
-              )}
-            </section>
-          ))}
-          {adding ? (
-            <form className="card" onSubmit={add} aria-label="Add channel">
-              <div className="card-title">
-                <b>Add channel</b>
+    <div className={collapsed ? "chat collapsed" : "chat"}>
+      {collapsed ? (
+        <aside className="rail" aria-label="Sidebar">
+          <button
+            className="quiet icon-button"
+            aria-label="Expand sidebar"
+            aria-expanded={false}
+            title="Expand sidebar (Ctrl+B)"
+            onClick={() => setCollapsed(false)}
+          >
+            <SidebarToggle open={false} />
+          </button>
+          <ServerBadge status={state.server} compact />
+          <nav className="channels" aria-label="Channels">
+            {state.rooms.map((r) => {
+              const live = share.screens.some((screen) => screen.room === r.name);
+              return (
                 <button
-                  type="button"
-                  className="quiet icon-button"
-                  aria-label="Close"
-                  title="Close"
-                  onClick={() => setAdding(false)}
+                  key={r.name}
+                  className={r.name === state.current ? "rail-channel active" : "rail-channel"}
+                  aria-label={live ? `${r.name}, someone is sharing their screen` : r.name}
+                  aria-current={r.name === state.current ? "page" : undefined}
+                  title={r.name}
+                  onClick={() => onSelect(r.name)}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    setMenu({ room: r.name, place: { x: event.clientX, y: event.clientY } });
+                  }}
                 >
-                  <Close />
+                  {[...r.name][0]?.toUpperCase()}
+                  {live && <span className="live-dot" />}
                 </button>
-              </div>
-              <RoomFields form={form} />
-              <button className="primary">{form.kind === "create" ? "Create" : "Join"}</button>
-            </form>
-          ) : (
-            <button className="add-channel" onClick={() => setAdding(true)}>
+              );
+            })}
+            <button
+              className="rail-channel add"
+              aria-label="Add channel"
+              title="Add channel"
+              onClick={() => {
+                setCollapsed(false);
+                setAdding(true);
+              }}
+            >
               <Plus />
-              Add channel
             </button>
-          )}
-        </nav>
-        <div className="bottom">
-          {voice.room && <VoicePanel state={voice} controls={voiceControls} />}
-          <UserBar
-            nick={props.nick}
-            voice={voice}
-            controls={voiceControls}
-            onSettings={() => setSettings(true)}
-          />
-        </div>
-      </aside>
+          </nav>
+          <div className="bottom">
+            {voice.room && (
+              <button
+                className="quiet icon-button danger"
+                aria-label={`Leave voice in ${voice.room}`}
+                title={`Voice connected in #${voice.room}. Click to leave`}
+                onClick={() => voiceControls.leave()}
+              >
+                <PhoneOff />
+              </button>
+            )}
+            <UserBar
+              nick={props.nick}
+              voice={voice}
+              controls={voiceControls}
+              onSettings={() => setSettings(true)}
+              compact
+            />
+          </div>
+        </aside>
+      ) : (
+        <aside>
+          <div className="brand-row">
+            <h1 className="brand">
+              <img src={logo} alt="" />
+              NodusV
+            </h1>
+            <button
+              className="quiet icon-button"
+              aria-label="Collapse sidebar"
+              aria-expanded={true}
+              title="Collapse sidebar (Ctrl+B)"
+              onClick={() => setCollapsed(true)}
+            >
+              <SidebarToggle open />
+            </button>
+          </div>
+          <ServerBadge status={state.server} />
+          <nav className="channels" aria-labelledby="channels-title">
+            <h2 id="channels-title">Channels</h2>
+            {state.rooms.map((r) => (
+              <section key={r.name}>
+                <button
+                  className={r.name === state.current ? "channel active" : "channel"}
+                  onClick={() => onSelect(r.name)}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    setMenu({ room: r.name, place: { x: event.clientX, y: event.clientY } });
+                  }}
+                >
+                  <Hash />
+                  {r.name}
+                </button>
+                {props.active.includes(r.name) && (
+                  <Members
+                    people={people(r)}
+                    onVolume={(id, volume) => voiceControls.setVolume(id, volume)}
+                  />
+                )}
+              </section>
+            ))}
+            {adding ? (
+              <form className="card" onSubmit={add} aria-label="Add channel">
+                <div className="card-title">
+                  <b>Add channel</b>
+                  <button
+                    type="button"
+                    className="quiet icon-button"
+                    aria-label="Close"
+                    title="Close"
+                    onClick={() => setAdding(false)}
+                  >
+                    <Close />
+                  </button>
+                </div>
+                <RoomFields form={form} />
+                <button className="primary">{form.kind === "create" ? "Create" : "Join"}</button>
+              </form>
+            ) : (
+              <button className="add-channel" onClick={() => setAdding(true)}>
+                <Plus />
+                Add channel
+              </button>
+            )}
+          </nav>
+          <div className="bottom">
+            {voice.room && <VoicePanel state={voice} controls={voiceControls} />}
+            <UserBar
+              nick={props.nick}
+              voice={voice}
+              controls={voiceControls}
+              onSettings={() => setSettings(true)}
+            />
+          </div>
+        </aside>
+      )}
 
       <main>
         {room ? (

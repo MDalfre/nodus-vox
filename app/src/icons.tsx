@@ -161,3 +161,12 @@ export const Speaker = ({ title }: Props) => (
     <path d="M11 5 6 9H2v6h4l5 4V5ZM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" />
   </Icon>
 );
+
+/** The sidebar toggle: a panel with a chevron pointing where it will move. */
+export const SidebarToggle = ({ open }: { open: boolean }) => (
+  <Icon>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M9 4v16" />
+    <path d={open ? "m16 10-2 2 2 2" : "m14 10 2 2-2 2"} />
+  </Icon>
+);

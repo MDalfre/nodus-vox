@@ -77,6 +77,21 @@ button.link:hover { color: var(--text); }
 
 /* Sidebar */
 .chat { display: grid; grid-template-columns: 250px 1fr; height: 100vh; }
+.chat.collapsed { grid-template-columns: 56px 1fr; }
+.brand-row { display: flex; align-items: center; justify-content: space-between; margin-right: -6px; }
+/* The folded sidebar: one column of icons. */
+.rail { align-items: center; padding: 10px 0 0; }
+.rail .server { margin: 2px 0 4px; }
+.rail .channels { align-items: center; margin: 0; padding: 4px 0 8px; }
+.rail-channel { position: relative; width: 40px; height: 40px; padding: 0; border-radius: 10px; background: var(--raised); color: var(--muted); font-weight: 700; }
+.rail-channel:hover { color: var(--text); }
+.rail-channel.active { background: var(--line); color: var(--text); box-shadow: inset 3px 0 var(--accent); border-color: transparent; }
+.rail-channel.add { background: none; border: 1px dashed var(--line); }
+.rail-channel.add:hover { border-color: var(--accent); color: var(--accent); }
+.live-dot { position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger-strong); box-shadow: 0 0 0 2px var(--panel); }
+.rail .bottom { margin: 0; width: 100%; justify-items: center; gap: 4px; padding-top: 6px; }
+.userbar.compact { flex-direction: column; gap: 4px; padding: 4px 0 10px; }
+.userbar.compact .avatar { margin: 0 0 4px; }
 aside { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 0; background: var(--panel); min-height: 0; }
 aside > * { flex: none; }
 /* Only the channel list scrolls; the user bar stays at the bottom. */
