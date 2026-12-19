@@ -86,3 +86,31 @@ export const NoConnection = ({ title }: Props) => (
     <path d="M12 3 2 20h20ZM12 10v4M12 17.5v0" />
   </Icon>
 );
+
+/** A friend we reach directly: two ends joined. */
+export const Direct = ({ title }: Props) => (
+  <Icon title={title}>
+    <circle cx="5" cy="12" r="2.5" />
+    <circle cx="19" cy="12" r="2.5" />
+    <path d="M7.5 12h9" />
+  </Icon>
+);
+
+/** A friend we reach through the server: the line bends through a third point. */
+export const Relayed = ({ title }: Props) => (
+  <Icon title={title}>
+    <circle cx="4" cy="17" r="2.2" />
+    <circle cx="20" cy="17" r="2.2" />
+    <circle cx="12" cy="6" r="2.2" />
+    <path d="m5.5 15 5-7M18.5 15l-5-7" />
+  </Icon>
+);
+
+/** No connection at all: two ends apart. */
+export const Unlinked = ({ title }: Props) => (
+  <Icon title={title}>
+    <circle cx="5" cy="12" r="2.5" />
+    <circle cx="19" cy="12" r="2.5" />
+    <path d="M7.5 12h2.5M14 12h2.5M10 8l4 8" />
+  </Icon>
+);

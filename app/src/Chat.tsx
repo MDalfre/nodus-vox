@@ -4,7 +4,7 @@ import logo from "./logo.svg";
 import { Members, Person, short } from "./Members";
 import { RoomChoice, RoomFields, useRoomChoice } from "./RoomForm";
 import { ShareState } from "./share";
-import { Room, State } from "./state";
+import { Room, ServerStatus, State } from "./state";
 import { Video } from "./Video";
 import { Voice, VoiceState } from "./voice";
 import { VoicePanel } from "./VoicePanel";
@@ -27,6 +27,37 @@ type Props = {
   onAdd: (choice: RoomChoice) => Promise<boolean>;
   onLeave: (room: string) => void;
 };
+
+const SERVER: Record<ServerStatus, { label: string; tone: string; detail: string }> = {
+  online: { label: "Online", tone: "good", detail: "Connected to the server" },
+  relay: {
+    label: "Online",
+    tone: "good",
+    detail: "Connected to the server; friends can also reach you through its relay",
+  },
+  connecting: { label: "Connecting…", tone: "wait", detail: "Trying to reach the server" },
+  none: {
+    label: "LAN only",
+    tone: "wait",
+    detail: "No server: only friends on your network or at saved addresses",
+  },
+  offline: {
+    label: "No server",
+    tone: "bad",
+    detail: "Lost the server. Friends already connected stay; new ones may not find you",
+  },
+};
+
+/** A dot and a word for how we reach the server. */
+function ServerBadge({ status }: { status: ServerStatus }) {
+  const { label, tone, detail } = SERVER[status];
+  return (
+    <p className={`server ${tone}`} title={detail} role="status">
+      <span className="dot" />
+      {label}
+    </p>
+  );
+}
 
 /** Ids of who is talking, refreshed a few times per second. */
 function useSpeaking(controls: Voice) {
@@ -96,6 +127,7 @@ export function Chat(props: Props) {
         name,
         live: share.screens.some((screen) => screen.room === r.name && screen.id === id),
         speaking: !!member && speaking.includes(id),
+        link: state.links[id],
         voice: member,
       };
     });
@@ -109,6 +141,7 @@ export function Chat(props: Props) {
           <img src={logo} alt="" />
           NodusV
         </h1>
+        <ServerBadge status={state.server} />
         <h2>Channels</h2>
         {state.rooms.map((r) => (
           <section key={r.name}>

@@ -5,7 +5,7 @@ mod events;
 
 use std::sync::Mutex;
 
-use events::UiEvent;
+use events::Translator;
 use nodus_vox::core::{
     self, Command, Config, Invite, MAX_NICK_CHARS, Node, Store, parse_server, valid_nick,
 };
@@ -64,6 +64,16 @@ fn saved_profile() -> Result<Saved, String> {
     })
 }
 
+/// The server that overrides every room's, if one was given.
+fn server_of(text: &str) -> Result<Option<String>, String> {
+    match text.trim() {
+        "" => Ok(None),
+        text => parse_server(text)
+            .map(|address| Some(address.to_string()))
+            .map_err(text_of),
+    }
+}
+
 fn launch(nick: &str, server: &str, port: u16) -> Result<Node, String> {
     let server = match server.trim() {
         "" => None,
@@ -106,14 +116,20 @@ async fn start(
         .ok()
         .and_then(|port| port.parse().ok())
         .unwrap_or(DEFAULT_PORT);
+    let mut translator = Translator::new(server_of(&server)?);
     // The usual port may be taken (the terminal client, say): then any free one will do.
     let mut node = launch(&nick, &server, port).or_else(|_| launch(&nick, &server, 0))?;
     *commands = Some(node.commands);
 
     tauri::async_runtime::spawn(async move {
+        // Sending fails only if the window is already gone.
+        for event in translator.start() {
+            let _ = window.emit("node-event", event);
+        }
         while let Some(event) = node.events.recv().await {
-            // Fails only if the window is already gone.
-            let _ = window.emit("node-event", UiEvent::from(event));
+            for event in translator.translate(event) {
+                let _ = window.emit("node-event", event);
+            }
         }
     });
     Ok(())

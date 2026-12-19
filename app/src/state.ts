@@ -5,10 +5,18 @@ export type NodeEvent =
   | { type: "roomLeft"; room: string }
   | { type: "friendJoined"; room: string; id: string; name: string }
   | { type: "friendLeft"; room: string; id: string; name: string }
-  | { type: "message"; room: string; name: string; text: string }
+  | { type: "message"; room: string; id: string; name: string; text: string }
   | { type: "notSent"; room: string; reason: string }
   | { type: "signal"; room: string; id: string; name: string; data: string }
-  | { type: "log"; text: string };
+  | { type: "log"; text: string }
+  | { type: "serverStatus"; status: ServerStatus }
+  | { type: "peerLink"; id: string; kind: LinkKind };
+
+/** "none": no room has a server. "relay": online, and reachable through its relay too. */
+export type ServerStatus = "none" | "connecting" | "online" | "relay" | "offline";
+
+/** How we reach a friend: "relayed" goes through the server, which carries text only. */
+export type LinkKind = "direct" | "relayed" | "none";
 
 /** `from` is missing on notices. */
 export type Line = { from?: string; mine?: boolean; text: string };
@@ -20,14 +28,27 @@ export type Room = {
   lines: Line[];
 };
 
-export type State = { rooms: Room[]; current: string; log: string[] };
+export type State = {
+  rooms: Room[];
+  current: string;
+  log: string[];
+  server: ServerStatus;
+  /** By PeerId, for everyone we have had a connection with. */
+  links: Record<string, LinkKind>;
+};
 
 export type Action =
   | NodeEvent
   | { type: "select"; room: string }
   | { type: "said"; room: string; text: string };
 
-export const initialState: State = { rooms: [], current: "", log: [] };
+export const initialState: State = {
+  rooms: [],
+  current: "",
+  log: [],
+  server: "connecting",
+  links: {},
+};
 
 /** Keeps memory bounded on long sessions. */
 const MAX_LINES = 500;
@@ -81,5 +102,9 @@ export function reducer(state: State, action: Action): State {
       return { ...state, current: action.room };
     case "log":
       return { ...state, log: [...state.log, action.text].slice(-200) };
+    case "serverStatus":
+      return { ...state, server: action.status };
+    case "peerLink":
+      return { ...state, links: { ...state.links, [action.id]: action.kind } };
   }
 }

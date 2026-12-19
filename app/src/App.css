@@ -85,6 +85,15 @@ aside .tabs { flex-direction: column; }
 .volume { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px 35px; }
 .volume button { white-space: nowrap; }
 em { font: 700 0.6rem/1 sans-serif; background: var(--danger); color: #fff; border-radius: 4px; padding: 3px 4px; }
+.server { display: flex; align-items: center; gap: 7px; margin: -2px 0 6px; font-size: 0.8rem; color: var(--muted); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.server.good .dot { background: var(--accent); }
+.server.wait .dot { background: #e5b84d; }
+.server.bad .dot { background: var(--danger); }
+.link { display: inline-flex; color: var(--muted); }
+.member .link .icon { color: inherit; }
+.link.relayed { color: #e5b84d; }
+.link.none { color: #ff8a8e; }
 .bottom { margin-top: auto; display: grid; gap: 10px; }
 .voicebar { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
 .voicebar b { display: block; color: var(--accent); }
