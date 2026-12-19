@@ -13,8 +13,9 @@ type Props = {
 };
 
 /**
- * The logo's mark (the V of three nodes) without its square, drawn large behind the form. One
- * gradient spans the whole drawing, so it fades from the top right to the bottom left.
+ * The logo's mark (the V of three nodes) without its square, drawn large behind the form as a
+ * watermark. The shapes are solid and the fading comes from a mask over the whole group: with
+ * see-through shapes, the places where they overlap would show darker.
  */
 function BackgroundMark() {
   return (
@@ -28,11 +29,14 @@ function BackgroundMark() {
           y2="460"
           gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0" style={{ stopColor: "var(--accent)", stopOpacity: 0.12 }} />
-          <stop offset="1" style={{ stopColor: "var(--accent)", stopOpacity: 0.02 }} />
+          <stop offset="0" stopColor="#fff" stopOpacity="0.12" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0.02" />
         </linearGradient>
+        <mask id="mark-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+          <rect width="512" height="512" fill="url(#mark-fade)" />
+        </mask>
       </defs>
-      <g fill="url(#mark-fade)" stroke="url(#mark-fade)">
+      <g mask="url(#mark-mask)" style={{ fill: "var(--accent)", stroke: "var(--accent)" }}>
         <path
           d="M128 146 256 372 384 146"
           fill="none"
