@@ -18,12 +18,26 @@ export type ServerStatus = "none" | "connecting" | "online" | "relay" | "offline
 /** How we reach a friend: "relayed" goes through the server, which carries text only. */
 export type LinkKind = "direct" | "relayed" | "none";
 
-/** `from` is missing on notices. */
-export type Line = { from?: string; mine?: boolean; text: string };
+/** One change in who is here. "here": already in the channel when we came in. */
+export type Presence = {
+  id: string;
+  name: string;
+  change: "here" | "joined" | "left" | "reconnected";
+  at: number;
+};
+
+/** `at` is when it arrived, in milliseconds since 1970 (`Date.now()`). */
+export type Line =
+  | { kind: "message"; id: string; from: string; mine?: boolean; text: string; at: number }
+  | { kind: "notice"; text: string; at: number }
+  /** Arrivals and departures close together, shown as one quiet line. */
+  | { kind: "presence"; people: Presence[]; at: number };
 
 export type Room = {
   name: string;
   invite: string;
+  /** When we came in: friends found right after were already here. */
+  since: number;
   online: Record<string, string>;
   lines: Line[];
 };
@@ -37,10 +51,12 @@ export type State = {
   links: Record<string, LinkKind>;
 };
 
-export type Action =
+/** Every action carries the time it happened, so that the reducer itself stays pure. */
+export type Action = (
   | NodeEvent
   | { type: "select"; room: string }
-  | { type: "said"; room: string; text: string };
+  | { type: "said"; room: string; text: string }
+) & { at: number };
 
 export const initialState: State = {
   rooms: [],
@@ -53,6 +69,13 @@ export const initialState: State = {
 /** Keeps memory bounded on long sessions. */
 const MAX_LINES = 500;
 
+/** Who left and came back within this long "reconnected". */
+const RECONNECT_MS = 30_000;
+/** Friends found this soon after we came in were already in the channel. */
+const ARRIVAL_MS = 5_000;
+/** Arrivals and departures this close to the last one join its line. */
+const MERGE_MS = 120_000;
+
 function update(state: State, name: string, change: (room: Room) => Room): State {
   return { ...state, rooms: state.rooms.map((room) => (room.name === name ? change(room) : room)) };
 }
@@ -62,10 +85,36 @@ const addLine = (line: Line) => (room: Room) => ({
   lines: [...room.lines, line].slice(-MAX_LINES),
 });
 
+/** Adds someone's arrival or departure, merging it into the last line when it is recent. */
+function presence(room: Room, id: string, name: string, joined: boolean, at: number): Room {
+  const last = room.lines[room.lines.length - 1];
+  const recent = last?.kind === "presence" && at - last.at < MERGE_MS ? last : undefined;
+  const people = recent ? [...recent.people] : [];
+  const index = people.findIndex((p) => p.id === id);
+  const before = people[index];
+  let change: Presence["change"];
+  if (!joined) change = "left";
+  else if (before?.change === "left" && at - before.at < RECONNECT_MS) change = "reconnected";
+  else if (before && before.change !== "left") return room; // already said
+  else change = at - room.since < ARRIVAL_MS ? "here" : "joined";
+  const entry = { id, name, change, at };
+  if (index >= 0) people.splice(index, 1);
+  people.push(entry);
+  const line: Line = { kind: "presence", people, at };
+  const lines = recent ? [...room.lines.slice(0, -1), line] : [...room.lines, line];
+  return { ...room, lines: lines.slice(-MAX_LINES) };
+}
+
 export function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "roomJoined": {
-      const room: Room = { name: action.room, invite: action.invite, online: {}, lines: [] };
+      const room: Room = {
+        name: action.room,
+        invite: action.invite,
+        since: action.at,
+        online: {},
+        lines: [],
+      };
       return {
         ...state,
         rooms: [...state.rooms.filter((r) => r.name !== room.name), room],
@@ -79,22 +128,34 @@ export function reducer(state: State, action: Action): State {
     }
     case "friendJoined":
       return update(state, action.room, (room) =>
-        addLine({ text: `${action.name} is in the channel` })({
-          ...room,
-          online: { ...room.online, [action.id]: action.name },
-        }),
+        presence(
+          { ...room, online: { ...room.online, [action.id]: action.name } },
+          action.id,
+          action.name,
+          true,
+          action.at,
+        ),
       );
     case "friendLeft":
       return update(state, action.room, (room) => {
         const { [action.id]: _, ...online } = room.online;
-        return addLine({ text: `${action.name} left` })({ ...room, online });
+        return presence({ ...room, online }, action.id, action.name, false, action.at);
       });
-    case "message":
-      return update(state, action.room, addLine({ from: action.name, text: action.text }));
-    case "said":
-      return update(state, action.room, addLine({ from: "You", mine: true, text: action.text }));
+    case "message": {
+      const { id, name: from, text, at } = action;
+      return update(state, action.room, addLine({ kind: "message", id, from, text, at }));
+    }
+    case "said": {
+      const { text, at } = action;
+      const line: Line = { kind: "message", id: "me", from: "You", mine: true, text, at };
+      return update(state, action.room, addLine(line));
+    }
     case "notSent":
-      return update(state, action.room, addLine({ text: `Not sent: ${action.reason}` }));
+      return update(
+        state,
+        action.room,
+        addLine({ kind: "notice", text: `Not sent: ${action.reason}`, at: action.at }),
+      );
     // Handled by the screen sharing, not part of the screen state.
     case "signal":
       return state;

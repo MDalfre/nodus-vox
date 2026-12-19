@@ -1,19 +1,27 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { Chat } from "./Chat";
 import { RoomChoice } from "./RoomForm";
 import { Saved, Setup } from "./Setup";
 import { silent, Voice } from "./voice";
 import { idle, ScreenShare } from "./share";
-import { initialState, NodeEvent, reducer } from "./state";
+import { Action, initialState, NodeEvent, reducer } from "./state";
 import "./App.css";
+
+/** `Omit` that keeps a union a union (the plain one would merge its members). */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 const sendSignal = (room: string, to: string, data: string) =>
   invoke("signal", { room, to, data });
 
 export default function App() {
-  const [state, dispatch] = useReducer(reducer, initialState);
+  const [state, dispatchAt] = useReducer(reducer, initialState);
+  // Stamps every action with the time here, outside the reducer (React may call it twice).
+  const dispatch = useCallback(
+    (action: DistributiveOmit<Action, "at">) => dispatchAt({ ...action, at: Date.now() } as Action),
+    [],
+  );
   const [saved, setSaved] = useState<Saved>();
   const [online, setOnline] = useState(false);
   const [error, setError] = useState("");
@@ -50,7 +58,7 @@ export default function App() {
         setSaved({ nick: "", rooms: [] });
       });
     return () => void unlisten.then((stop) => stop());
-  }, [screens, voice]);
+  }, [screens, voice, dispatch]);
 
   // We are only in the room we are looking at, plus any where something is going on.
   const active = useMemo(() => {

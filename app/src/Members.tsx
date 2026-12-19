@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { personColor } from "./colors";
 import { Direct, Mic, MicOff, NoConnection, Relayed, Unlinked } from "./icons";
 import { LinkKind } from "./state";
 import { VoiceMember } from "./voice";
@@ -61,10 +62,15 @@ export function Members({ people, onVolume }: Props) {
               title={adjustable ? `${name}: click to change the volume` : name}
               onClick={() => adjustable && setAdjusting(adjusting === id ? "" : id)}
             >
-              <span className={speaking ? "avatar speaking" : "avatar"}>
+              <span
+                className={speaking ? "avatar speaking" : "avatar"}
+                style={me ? undefined : { background: personColor(id), color: "var(--bg)" }}
+              >
                 {[...short(name)][0]?.toUpperCase()}
               </span>
-              <span className="name">{short(name)}</span>
+              <span className="name" title={name}>
+                {short(name)}
+              </span>
               {me && <small>(you)</small>}
               {!me && <Link kind={link} />}
               {voice &&

@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Copy, Exit, Hash, Mic, Plus, Screen, Stop } from "./icons";
 import logo from "./logo.svg";
+import { Lines } from "./Lines";
 import { Members, Person, short } from "./Members";
 import { RoomChoice, RoomFields, useRoomChoice } from "./RoomForm";
 import { ShareState } from "./share";
@@ -231,7 +232,8 @@ export function Chat(props: Props) {
             {offers.map((screen) => (
               <div key={screen.id} className="offer">
                 <span>
-                  <b>{short(screen.name)}</b> is sharing their screen in {screen.room}
+                  <b title={screen.name}>{short(screen.name)}</b> is sharing their screen
+                  {screen.room !== room.name && ` in ${screen.room}`}
                 </span>
                 {screen.status === "offered" ? (
                   <button className="primary" onClick={() => props.onWatch(screen.id)}>
@@ -254,17 +256,7 @@ export function Chat(props: Props) {
               </div>
             )}
             <div className="lines">
-              {room.lines.map((line, index) =>
-                line.from ? (
-                  <p key={index} className={line.mine ? "mine" : undefined}>
-                    <b>{line.from}</b> {line.text}
-                  </p>
-                ) : (
-                  <p key={index} className="hint">
-                    {line.text}
-                  </p>
-                ),
-              )}
+              <Lines lines={room.lines} />
               <div ref={bottom} />
             </div>
             {props.error && <p className="error">{props.error}</p>}

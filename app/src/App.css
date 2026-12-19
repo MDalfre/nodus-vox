@@ -114,8 +114,16 @@ figure { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column
 figure video { flex: 1; min-height: 0; width: 100%; background: #000; border-radius: 6px; }
 figcaption { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 0.85rem; }
 .lines { flex: 1; overflow-y: auto; overflow-wrap: anywhere; }
-.lines p { margin: 2px 0 6px; white-space: pre-wrap; }
-.lines b { color: var(--accent); margin-right: 6px; }
-.lines .mine b { color: var(--muted); }
+.lines p { margin: 0; white-space: pre-wrap; }
+.message { padding: 1px 0; }
+.message:not(.continued) { margin-top: 10px; }
+.message:hover { background: color-mix(in srgb, var(--raised) 40%, transparent); }
+.who { display: flex; align-items: baseline; gap: 8px; }
+.who b { color: var(--accent); }
+.mine .who b { color: var(--muted); }
+.who time { font-size: 0.75rem; color: var(--muted); }
+.lines a { color: var(--accent); text-underline-offset: 2px; }
+.presence, .notice { margin: 8px 0 !important; text-align: center; font-size: 0.8rem; color: var(--muted); }
+.presence span { color: var(--text); }
 .composer { grid-template-columns: 1fr auto; }
 .composer input { background: var(--panel); }
