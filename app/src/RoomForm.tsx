@@ -56,6 +56,8 @@ export function RoomFields({ form, starting, savedRooms = [] }: Props) {
   const tab = (kind: RoomChoice["kind"], label: string) => (
     <button
       type="button"
+      role="tab"
+      aria-selected={form.kind === kind}
       className={form.kind === kind ? "tab active" : "tab"}
       onClick={() => form.setKind(kind)}
     >
@@ -70,10 +72,10 @@ export function RoomFields({ form, starting, savedRooms = [] }: Props) {
 
   return (
     <>
-      <div className="tabs">
-        {savedRooms.length > 0 && tab("saved", "My channels")}
-        {tab("join", "Join with invite")}
-        {tab("create", "Create channel")}
+      <div className="tabs" role="tablist">
+        {savedRooms.length > 0 && tab("saved", "Saved")}
+        {tab("join", "Join")}
+        {tab("create", "Create")}
       </div>
       {form.kind === "saved" && (
         <>
@@ -89,7 +91,7 @@ export function RoomFields({ form, starting, savedRooms = [] }: Props) {
                   <span>{room.name}</span>
                   <small>{room.invite.slice(0, 10)}…</small>
                 </button>
-                <button type="button" className="tab" onClick={() => copy(room)}>
+                <button type="button" className="small" onClick={() => copy(room)}>
                   {copied === room.name ? "Copied!" : "Copy invite"}
                 </button>
               </li>

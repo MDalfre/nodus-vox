@@ -7,13 +7,13 @@ import { Saved, Setup } from "./Setup";
 import { silent, Voice } from "./voice";
 import { idle, ScreenShare } from "./share";
 import { Action, initialState, NodeEvent, reducer } from "./state";
+import { ToastContext, Toasts, useToastList } from "./toasts";
 import "./App.css";
 
 /** `Omit` that keeps a union a union (the plain one would merge its members). */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-const sendSignal = (room: string, to: string, data: string) =>
-  invoke("signal", { room, to, data });
+const sendSignal = (room: string, to: string, data: string) => invoke("signal", { room, to, data });
 
 export default function App() {
   const [state, dispatchAt] = useReducer(reducer, initialState);
@@ -30,6 +30,7 @@ export default function App() {
   const [screens] = useState(() => new ScreenShare(sendSignal, setShare));
   const [voiceState, setVoiceState] = useState(silent);
   const [voice] = useState(() => new Voice(sendSignal, setVoiceState));
+  const toasts = useToastList();
 
   useEffect(() => {
     const unlisten = listen<NodeEvent>("node-event", ({ payload }) => {
@@ -106,26 +107,34 @@ export default function App() {
   }
 
   if (!saved) return null;
-  if (!online) return <Setup saved={saved} error={error} onStart={start} />;
   return (
-    <Chat
-      state={state}
-      active={active}
-      error={error || voiceState.error || share.error}
-      nick={nick}
-      share={share}
-      voice={voiceState}
-      voiceControls={voice}
-      onWatch={(id) => screens.watch(id)}
-      onStopWatching={(id) => screens.stopWatching(id)}
-      onShare={(room, friends) => screens.start(room, friends)}
-      onStopSharing={() => screens.stop()}
-      onSelect={(room) => dispatch({ type: "select", room })}
-      onSay={async (room, text) => {
-        if (await call("say", { room, text })) dispatch({ type: "said", room, text });
-      }}
-      onAdd={add}
-      onLeave={(room) => call("leave_room", { room })}
-    />
+    <ToastContext.Provider value={toasts.push}>
+      {online ? content() : <Setup saved={saved} error={error} onStart={start} />}
+      <Toasts toasts={toasts.toasts} onDismiss={toasts.dismiss} />
+    </ToastContext.Provider>
   );
+
+  function content() {
+    return (
+      <Chat
+        state={state}
+        active={active}
+        error={error || voiceState.error || share.error}
+        nick={nick}
+        share={share}
+        voice={voiceState}
+        voiceControls={voice}
+        onWatch={(id) => screens.watch(id)}
+        onStopWatching={(id) => screens.stopWatching(id)}
+        onShare={(room, friends) => screens.start(room, friends)}
+        onStopSharing={() => screens.stop()}
+        onSelect={(room) => dispatch({ type: "select", room })}
+        onSay={async (room, text) => {
+          if (await call("say", { room, text })) dispatch({ type: "said", room, text });
+        }}
+        onAdd={add}
+        onLeave={(room) => call("leave_room", { room })}
+      />
+    );
+  }
 }

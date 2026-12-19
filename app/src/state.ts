@@ -53,9 +53,7 @@ export type State = {
 
 /** Every action carries the time it happened, so that the reducer itself stays pure. */
 export type Action = (
-  | NodeEvent
-  | { type: "select"; room: string }
-  | { type: "said"; room: string; text: string }
+  NodeEvent | { type: "select"; room: string } | { type: "said"; room: string; text: string }
 ) & { at: number };
 
 export const initialState: State = {
@@ -95,7 +93,8 @@ function presence(room: Room, id: string, name: string, joined: boolean, at: num
   let change: Presence["change"];
   if (!joined) change = "left";
   else if (before?.change === "left" && at - before.at < RECONNECT_MS) change = "reconnected";
-  else if (before && before.change !== "left") return room; // already said
+  else if (before && before.change !== "left")
+    return room; // already said
   else change = at - room.since < ARRIVAL_MS ? "here" : "joined";
   const entry = { id, name, change, at };
   if (index >= 0) people.splice(index, 1);

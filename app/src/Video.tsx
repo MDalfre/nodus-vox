@@ -22,7 +22,7 @@ export function Video({ screen, onStop }: Props) {
       />
       <figcaption>
         {screen.name}'s screen
-        <button className="tab" onClick={onStop}>
+        <button className="small" onClick={onStop}>
           Stop watching
         </button>
       </figcaption>

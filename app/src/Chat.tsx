@@ -1,7 +1,9 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
-import { Copy, Exit, Hash, Mic, Plus, Screen, Stop } from "./icons";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { AddPerson, Close, Hash, Mic, More, Plus, Screen, Stop } from "./icons";
 import logo from "./logo.svg";
 import { Lines } from "./Lines";
+import { Confirm, Menu, MenuItem, MenuPlace } from "./menu";
+import { useToast } from "./toasts";
 import { Members, Person, short } from "./Members";
 import { RoomChoice, RoomFields, useRoomChoice } from "./RoomForm";
 import { ShareState } from "./share";
@@ -76,13 +78,16 @@ export function Chat(props: Props) {
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const [leaving, setLeaving] = useState("");
-  const [copied, setCopied] = useState("");
+  const [menu, setMenu] = useState<{ room: string; place: MenuPlace }>();
+  const closeMenu = useCallback(() => setMenu(undefined), []);
+  const toast = useToast();
   const form = useRoomChoice("join");
   const speaking = useSpeaking(voiceControls);
   const bottom = useRef<HTMLDivElement>(null);
   const room = state.rooms.find((r) => r.name === state.current);
   const offers = share.screens.filter((screen) => screen.status !== "watching");
   const watching = share.screens.filter((screen) => screen.status === "watching");
+  const alone = !room || Object.keys(room.online).length === 0;
 
   useEffect(() => {
     bottom.current?.scrollIntoView();
@@ -105,10 +110,21 @@ export function Chat(props: Props) {
     }
   }
 
-  async function copy(invite: string) {
-    await navigator.clipboard.writeText(invite);
-    setCopied(invite);
-    setTimeout(() => setCopied(""), 2000);
+  async function copy(r: Room) {
+    try {
+      await navigator.clipboard.writeText(r.invite);
+      toast({ tone: "info", text: `Invite to #${r.name} copied. Send it to a friend.` });
+    } catch (e) {
+      toast({ tone: "error", text: `Could not copy the invite: ${e}` });
+    }
+  }
+
+  function menuItems(name: string): MenuItem[] {
+    const r = state.rooms.find((other) => other.name === name);
+    return [
+      ...(r ? [{ label: "Copy invite", onSelect: () => void copy(r) }] : []),
+      { label: "Leave channel", danger: true, onSelect: () => setLeaving(name) },
+    ];
   }
 
   function people(r: Room): Person[] {
@@ -149,6 +165,10 @@ export function Chat(props: Props) {
             <button
               className={r.name === state.current ? "channel active" : "channel"}
               onClick={() => onSelect(r.name)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setMenu({ room: r.name, place: { x: event.clientX, y: event.clientY } });
+              }}
             >
               <Hash />
               {r.name}
@@ -161,15 +181,28 @@ export function Chat(props: Props) {
             )}
           </section>
         ))}
-        <button className="add-channel" onClick={() => setAdding(!adding)}>
-          <Plus />
-          {adding ? "Cancel" : "Add channel"}
-        </button>
-        {adding && (
-          <form className="card" onSubmit={add}>
+        {adding ? (
+          <form className="card" onSubmit={add} aria-label="Add channel">
+            <div className="card-title">
+              <b>Add channel</b>
+              <button
+                type="button"
+                className="quiet icon-button"
+                aria-label="Close"
+                title="Close"
+                onClick={() => setAdding(false)}
+              >
+                <Close />
+              </button>
+            </div>
             <RoomFields form={form} />
-            <button className="primary">OK</button>
+            <button className="primary">{form.kind === "create" ? "Create" : "Join"}</button>
           </form>
+        ) : (
+          <button className="add-channel" onClick={() => setAdding(true)}>
+            <Plus />
+            Add channel
+          </button>
         )}
         <div className="bottom">
           {voice.room && <VoicePanel state={voice} controls={voiceControls} />}
@@ -188,23 +221,6 @@ export function Chat(props: Props) {
                 <Hash />
                 {room.name}
               </strong>
-              <button className="quiet" title="Copy invite" onClick={() => copy(room.invite)}>
-                <Copy />
-                {copied === room.invite && "Copied!"}
-              </button>
-              <button
-                className="quiet"
-                title="Leave channel"
-                onClick={() => {
-                  if (leaving !== room.name) return setLeaving(room.name);
-                  onLeave(room.name);
-                  setLeaving("");
-                }}
-                onBlur={() => setLeaving("")}
-              >
-                <Exit />
-                {leaving === room.name && "Click again to leave"}
-              </button>
               {voice.room !== room.name && (
                 <button
                   className="primary"
@@ -221,13 +237,34 @@ export function Chat(props: Props) {
                 </button>
               ) : (
                 <button
-                  className="primary"
-                  onClick={() => props.onShare(room.name, Object.keys(room.online))}
+                  className="secondary"
+                  aria-disabled={alone}
+                  title={alone ? "Nobody else is online in this channel" : undefined}
+                  onClick={() => !alone && props.onShare(room.name, Object.keys(room.online))}
                 >
                   <Screen />
                   Share screen
                 </button>
               )}
+              <button className="quiet" title="Copy the invite code" onClick={() => copy(room)}>
+                <AddPerson />
+                Invite
+              </button>
+              <button
+                className="quiet icon-button"
+                aria-label="More"
+                title="More"
+                aria-haspopup="menu"
+                onClick={(event) => {
+                  const box = event.currentTarget.getBoundingClientRect();
+                  setMenu({
+                    room: room.name,
+                    place: { x: box.right, y: box.bottom + 4, alignRight: true },
+                  });
+                }}
+              >
+                <More />
+              </button>
             </header>
             {offers.map((screen) => (
               <div key={screen.id} className="offer">
@@ -240,7 +277,9 @@ export function Chat(props: Props) {
                     Watch
                   </button>
                 ) : (
-                  <button onClick={() => props.onStopWatching(screen.id)}>Connecting… cancel</button>
+                  <button onClick={() => props.onStopWatching(screen.id)}>
+                    Connecting… cancel
+                  </button>
                 )}
               </div>
             ))}
@@ -275,6 +314,20 @@ export function Chat(props: Props) {
           <p className="hint">Add a channel to start talking.</p>
         )}
       </main>
+      {menu && <Menu items={menuItems(menu.room)} place={menu.place} onClose={closeMenu} />}
+      {leaving && (
+        <Confirm
+          title={`Leave #${leaving}?`}
+          confirm="Leave channel"
+          onCancel={() => setLeaving("")}
+          onConfirm={() => {
+            onLeave(leaving);
+            setLeaving("");
+          }}
+        >
+          It leaves your list. To come back you will need its invite code again.
+        </Confirm>
+      )}
     </div>
   );
 }
