@@ -20,6 +20,13 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
+/* The update bar, when there is one, then the screen below it filling the rest. */
+.app { display: flex; flex-direction: column; height: 100vh; }
+.app > :last-child { flex: 1; min-height: 0; }
+.update-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: color-mix(in srgb, var(--accent) 14%, var(--panel)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.update-bar p { margin: 0; flex: 1; font-size: 0.9rem; }
+.update-bar button { padding: 5px 12px; }
+.update-bar progress { width: 160px; accent-color: var(--accent); }
 h1, h2 { margin: 0; }
 h2 { font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 ul { list-style: none; margin: 0; padding: 0; }
@@ -61,7 +68,7 @@ form { display: grid; gap: 12px; }
 /* First screen */
 .brand { display: flex; align-items: center; gap: 10px; font: 700 1.35rem/1 "Space Grotesk Variable", "Inter Variable", sans-serif; letter-spacing: -0.01em; }
 .brand img { width: 32px; height: 32px; }
-.setup-page { position: relative; min-height: 100vh; overflow: hidden; display: grid; }
+.setup-page { position: relative; overflow: hidden auto; display: grid; }
 /* The big mark behind the form: centred on it, then nudged to the right. At 150vh the top nodes
    (which start 18% down the drawing) almost touch the top of the window. */
 .setup-mark { position: absolute; top: 50%; left: 50%; width: 150vh; transform: translate(calc(-50% + 280px), -50%); pointer-events: none; }
@@ -79,7 +86,7 @@ button.link:hover { color: var(--text); }
 .paste code { color: var(--accent); }
 
 /* Sidebar */
-.chat { display: grid; grid-template-columns: 250px 1fr; height: 100vh; }
+.chat { display: grid; grid-template-columns: 250px 1fr; }
 .chat.collapsed { grid-template-columns: 56px 1fr; }
 .brand-row { display: flex; align-items: center; justify-content: space-between; margin-right: -6px; }
 /* The folded sidebar: one column of icons. */

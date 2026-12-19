@@ -23,3 +23,14 @@ This is only an adapter over the `nodus_vox::core` library: networking and rooms
 - `src/Setup.tsx` (first screen), `src/Chat.tsx`, `src/RoomForm.tsx`.
 
 Check with `npm run build` and, in `src-tauri`, `cargo clippy --all-targets -- -D warnings`.
+
+## Releases and updates
+
+- `src/Updater.tsx` checks `latest.json` on GitHub Releases (5 s after opening, then every 6 h, never in
+  `npm run dev`) and shows a bar with "Update and restart" / "Later". Plugins: `updater`, `process`.
+- Updates are signed with the key in the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` (and
+  `..._PASSWORD`); the public half is `plugins.updater.pubkey` in `tauri.conf.json`. Losing the private
+  key means installed apps can no longer update: keep a copy outside the PC.
+- To publish: raise `version` in `tauri.conf.json`, commit, `git tag v<version>`, push the tag.
+  `.github/workflows/release.yml` builds with `tauri.release.conf.json` (adds the updater artifacts,
+  so local `npm run tauri build` needs no key) and fails if the tag and the version differ.

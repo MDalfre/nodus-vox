@@ -9,6 +9,7 @@ import { idle, ScreenShare } from "./share";
 import { Action, initialState, NodeEvent, reducer } from "./state";
 import { errorToast } from "./errors";
 import { ToastContext, Toasts, useToastList } from "./toasts";
+import { UpdateBar } from "./Updater";
 import "./App.css";
 
 /** Which part of the app a failed command belongs to, for the toast. */
@@ -147,7 +148,10 @@ export default function App() {
   if (!saved) return null;
   return (
     <ToastContext.Provider value={toasts.push}>
-      {online ? content() : <Setup saved={saved} error={error} onStart={start} />}
+      <div className="app">
+        <UpdateBar />
+        {online ? content() : <Setup saved={saved} error={error} onStart={start} />}
+      </div>
       <Toasts toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </ToastContext.Provider>
   );

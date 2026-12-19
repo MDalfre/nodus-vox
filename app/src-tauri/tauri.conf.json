@@ -17,6 +17,13 @@
       "devCsp": null
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "PUBLIC_KEY_PENDING",
+      "endpoints": ["https://github.com/MDalfre/nodus-vox/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis"],

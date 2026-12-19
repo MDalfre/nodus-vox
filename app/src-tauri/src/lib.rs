@@ -184,6 +184,10 @@ fn check_invite(invite: String) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        // Checks GitHub Releases for a newer signed version; the window decides when to install.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        // To restart the app after an update.
+        .plugin(tauri_plugin_process::init())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
             saved_profile,
