@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Chat } from "./Chat";
 import { RoomChoice } from "./RoomForm";
-import { Saved, Setup } from "./Setup";
+import { LAST_ROOM_KEY, Saved, Setup } from "./Setup";
 import { silent, Voice } from "./voice";
 import { idle, ScreenShare } from "./share";
 import { Action, initialState, NodeEvent, reducer } from "./state";
@@ -84,6 +84,11 @@ export default function App() {
     return [...rooms].filter((room): room is string => !!room).sort();
   }, [state.current, voiceState.room, share.sharing, share.screens]);
   const activeKey = active.join("\n");
+
+  // Opened first next time.
+  useEffect(() => {
+    if (state.current) localStorage.setItem(LAST_ROOM_KEY, state.current);
+  }, [state.current]);
 
   useEffect(() => {
     if (online) void invoke("set_active", { rooms: activeKey ? activeKey.split("\n") : [] });

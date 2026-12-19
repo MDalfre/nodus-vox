@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Hash } from "./icons";
 
 export type SavedRoom = { name: string; invite: string };
 
@@ -48,11 +47,26 @@ type Props = {
   form: ReturnType<typeof useRoomChoice>;
   /** Only on the first screen: the app is not connected yet. */
   starting?: boolean;
-  savedRooms?: SavedRoom[];
 };
 
-export function RoomFields({ form, starting, savedRooms = [] }: Props) {
-  const [copied, setCopied] = useState("");
+/** Offers to paste an invite code found on the clipboard. */
+function useClipboardInvite(current: string) {
+  const [found, setFound] = useState("");
+  async function look() {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      setFound(/^nv\d?[1-9A-HJ-NP-Za-km-z]{20,}$/.test(text) && text !== current ? text : "");
+    } catch {
+      // The clipboard may be empty, hold an image, or be refused: then there is nothing to offer.
+      setFound("");
+    }
+  }
+  return { found, look, clear: () => setFound("") };
+}
+
+/** Join with an invite, or create a channel. */
+export function RoomFields({ form, starting }: Props) {
+  const clipboard = useClipboardInvite(form.invite);
   const tab = (kind: RoomChoice["kind"], label: string) => (
     <button
       type="button"
@@ -65,56 +79,34 @@ export function RoomFields({ form, starting, savedRooms = [] }: Props) {
     </button>
   );
 
-  async function copy(room: SavedRoom) {
-    await navigator.clipboard.writeText(room.invite);
-    setCopied(room.name);
-  }
-
   return (
     <>
       <div className="tabs" role="tablist">
-        {savedRooms.length > 0 && tab("saved", "Saved")}
         {tab("join", "Join")}
         {tab("create", "Create")}
       </div>
-      {form.kind === "saved" && (
-        <>
-          <ul className="saved">
-            {savedRooms.map((room) => (
-              <li key={room.name}>
-                <button
-                  type="button"
-                  className={room.name === form.room ? "channel active" : "channel"}
-                  onClick={() => form.setRoom(room.name)}
-                >
-                  <Hash />
-                  <span>{room.name}</span>
-                  <small>{room.invite.slice(0, 10)}…</small>
-                </button>
-                <button type="button" className="small" onClick={() => copy(room)}>
-                  {copied === room.name ? "Copied!" : "Copy invite"}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <details>
-            <summary>Did the server address change?</summary>
-            <label>
-              New server IP
-              <input value={form.newServer} onChange={(e) => form.setNewServer(e.target.value)} />
-            </label>
-          </details>
-        </>
-      )}
       {form.kind === "join" && (
         <label>
           Invite code
           <input
             value={form.invite}
             onChange={(e) => form.setInvite(e.target.value)}
+            onFocus={() => void clipboard.look()}
             placeholder="nv..."
             required
           />
+          {clipboard.found && (
+            <button
+              type="button"
+              className="paste"
+              onClick={() => {
+                form.setInvite(clipboard.found);
+                clipboard.clear();
+              }}
+            >
+              Paste invite from clipboard: <code>{clipboard.found.slice(0, 12)}…</code>
+            </button>
+          )}
         </label>
       )}
       {form.kind === "create" && (

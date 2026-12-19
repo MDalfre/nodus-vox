@@ -6,8 +6,16 @@ and working rules live there (English project, conversations in Portuguese).
 This is only an adapter over the `nodus_vox::core` library: networking and rooms belong there.
 
 - `src-tauri/src/lib.rs`: `#[tauri::command]` functions, each one turned into a core `Command`.
-- `src-tauri/src/events.rs`: core `Event` → JSON emitted to the window as `node-event`.
-- `src/state.ts`: screen state, built only from those events (plus our own sent messages).
+- `src-tauri/src/events.rs`: core `Event` → JSON emitted to the window as `node-event`. A small
+  `Translator` also derives `serverStatus` and `peerLink` (direct / relayed / none) from the
+  network events; servers are recognised by the addresses in the invites, so the core is unchanged.
+- `src/state.ts`: screen state, built only from those events (plus our own sent messages). Every
+  action carries `at` (stamped in `App.tsx`), so the reducer stays pure.
+- `src/Lines.tsx`: chat lines (grouping, merged join/leave notices, links via the opener plugin);
+  `src/colors.ts`: one colour per PeerId, kept at 4.5:1 on `--bg`.
+- `src/toasts.tsx` (toasts through a React context), `src/errors.ts` (errors → toasts with a hint),
+  `src/menu.tsx` (pop-up menu and confirmation dialog).
+- `src/UserBar.tsx` (Mute, Deafen, settings) and `src/Settings.tsx` (microphone, nick, network log).
 - `src/microphone.ts`: capture and noise filter; `src/playback.ts`: a friend's voice and its volume.
 - `src/Members.tsx`, `src/VoicePanel.tsx`: the sidebar. Colours are the variables in `App.css`; fonts (Inter, Space Grotesk) are bundled with `@fontsource`.
 - `src/voice.ts`: the voice channel of a room; `src/rtc.ts`: what it shares with the screen.
