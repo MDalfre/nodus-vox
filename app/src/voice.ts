@@ -2,7 +2,17 @@
 
 import { Microphone, openMicrophone } from "./microphone";
 import { Playback } from "./playback";
-import { candidates, ICE, ReportError, SendSignal } from "./rtc";
+import {
+  addCandidate,
+  addWaitingCandidates,
+  candidates,
+  describeFailure,
+  ICE,
+  Log,
+  ReportError,
+  SendSignal,
+  trickleLate,
+} from "./rtc";
 
 /**
  * Who enters says `v-join`; whoever is already there answers `v-here`. Each entry has a random
@@ -11,7 +21,9 @@ import { candidates, ICE, ReportError, SendSignal } from "./rtc";
 type Signal =
   | { kind: "v-join" | "v-here" | "v-mute"; session: string; muted: boolean }
   | { kind: "v-offer" | "v-answer"; session: string; sdp: string }
-  | { kind: "v-leave"; session: string };
+  | { kind: "v-leave"; session: string }
+  /** An address found after the offer or answer went out. */
+  | { kind: "v-candidate"; session: string; candidate: RTCIceCandidateInit };
 
 /** Someone else in a voice channel. */
 export type VoiceMember = {
@@ -72,6 +84,7 @@ export class Voice {
     private send: SendSignal,
     private changed: (state: VoiceState) => void,
     private report: ReportError,
+    private log: Log,
   ) {}
 
   async join(room: string, friends: string[]) {
@@ -218,6 +231,13 @@ export class Voice {
       if (this.members.get(from)?.session === signal.session) this.forget(from);
       return;
     }
+    if (signal.kind === "v-candidate") {
+      const known = this.members.get(from);
+      if (known?.session === signal.session && known.pc) {
+        await addCandidate(known.pc, signal.candidate).catch(() => {});
+      }
+      return;
+    }
     const member = this.member(from, room, signal.session);
     const mine = this.mine?.room === room ? this.mine : undefined;
     try {
@@ -239,6 +259,7 @@ export class Voice {
         case "v-answer":
           if (!member.pc) return;
           await member.pc.setRemoteDescription({ type: "answer", sdp: signal.sdp });
+          await addWaitingCandidates(member.pc);
           await limitBitrate(member.pc);
       }
     } catch (e) {
@@ -280,8 +301,12 @@ export class Voice {
         this.report(`Could not play a friend's voice: ${e.message}`, e);
       });
     };
-    pc.onconnectionstatechange = () => {
+    pc.onconnectionstatechange = async () => {
       member.failed = pc.connectionState === "failed";
+      if (member.failed) {
+        const id = [...this.members].find(([, other]) => other === member)?.[0] ?? "";
+        this.log(`Voice with ${id.slice(-6)} failed: ${await describeFailure(pc)}`);
+      }
       if (pc.connectionState === "connected") this.restartMicrophone();
       this.publish();
     };
@@ -296,17 +321,27 @@ export class Voice {
     if (member.pc !== pc) return;
     const sdp = pc.localDescription!.sdp;
     this.signal(mine.room, id, { kind: "v-offer", session: mine.session, sdp });
+    this.trickle(pc, mine, id);
   }
 
   private async answer(id: string, member: Member, mine: Mine, offer: string) {
     const pc = this.connection(member, mine);
     await pc.setRemoteDescription({ type: "offer", sdp: offer });
+    await addWaitingCandidates(pc);
     await pc.setLocalDescription(await pc.createAnswer());
     await limitBitrate(pc);
     await candidates(pc);
     if (member.pc !== pc) return;
     const sdp = pc.localDescription!.sdp;
     this.signal(mine.room, id, { kind: "v-answer", session: mine.session, sdp });
+    this.trickle(pc, mine, id);
+  }
+
+  /** Sends the addresses found after the offer or answer. */
+  private trickle(pc: RTCPeerConnection, mine: Mine, id: string) {
+    trickleLate(pc, (candidate) =>
+      this.signal(mine.room, id, { kind: "v-candidate", session: mine.session, candidate }),
+    );
   }
 
   private signal(room: string, to: string, signal: Signal) {

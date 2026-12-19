@@ -1,7 +1,17 @@
 // Screen sharing over WebRTC (built into WebView2). The room only carries the handshake: the video
 // goes straight from the sharer to each viewer, never through the NodusVox server.
 
-import { candidates, ICE, ReportError, SendSignal } from "./rtc";
+import {
+  addCandidate,
+  addWaitingCandidates,
+  candidates,
+  describeFailure,
+  ICE,
+  Log,
+  ReportError,
+  SendSignal,
+  trickleLate,
+} from "./rtc";
 
 /**
  * The sharer announces it is `live`; a viewer asks to `watch`; then they exchange `offer` and
@@ -9,7 +19,9 @@ import { candidates, ICE, ReportError, SendSignal } from "./rtc";
  */
 type Signal =
   | { kind: "live" | "watch" | "leave" | "stop"; share: string }
-  | { kind: "offer" | "answer"; share: string; sdp: string };
+  | { kind: "offer" | "answer"; share: string; sdp: string }
+  /** An address found after the offer or answer went out. */
+  | { kind: "candidate"; share: string; candidate: RTCIceCandidateInit };
 
 /** A screen someone is sharing with us. */
 export type Screen = {
@@ -63,6 +75,7 @@ export class ScreenShare {
     private send: SendSignal,
     private changed: (state: ShareState) => void,
     private report: ReportError,
+    private log: Log,
   ) {}
 
   /** Opens the system picker and tells everyone in `friends` that we are live. */
@@ -167,6 +180,11 @@ export class ScreenShare {
           return;
         case "answer":
           if (mine) await this.accept(from, signal.sdp);
+          return;
+        case "candidate": {
+          const pc = mine ? mine.viewers.get(from) : current?.pc;
+          if (pc) await addCandidate(pc, signal.candidate);
+        }
       }
     } catch (e) {
       this.fail(`Screen sharing with ${name} failed: ${e}`);
@@ -191,16 +209,22 @@ export class ScreenShare {
       const transceiver = pc.addTransceiver(track, { direction: "sendonly", streams: [out.media] });
       if (track.kind === "video") preferH264(transceiver);
     }
-    pc.onconnectionstatechange = () => {
+    pc.onconnectionstatechange = async () => {
       if (pc.connectionState === "failed") {
+        this.log(`Video to ${id.slice(-6)} failed: ${await describeFailure(pc)}`);
         this.dropViewer(id);
-        this.fail("Could not open a direct video connection to a friend.");
+        this.fail(
+          "Could not open a direct video connection to a friend. Details in Settings > Network log.",
+        );
       } else this.publish();
     };
     await pc.setLocalDescription(await pc.createOffer());
     await candidates(pc);
     if (this.outgoing !== out || out.viewers.get(id) !== pc) return;
     this.signal(out.room, id, { kind: "offer", share: out.share, sdp: pc.localDescription!.sdp });
+    trickleLate(pc, (candidate) =>
+      this.signal(out.room, id, { kind: "candidate", share: out.share, candidate }),
+    );
     this.publish();
   }
 
@@ -209,6 +233,7 @@ export class ScreenShare {
     const pc = this.outgoing?.viewers.get(from);
     if (!pc) return;
     await pc.setRemoteDescription({ type: "answer", sdp });
+    await addWaitingCandidates(pc);
     for (const sender of pc.getSenders()) {
       if (sender.track?.kind !== "video") continue;
       const parameters = sender.getParameters();
@@ -226,13 +251,17 @@ export class ScreenShare {
       incoming.media = event.streams[0];
       this.publish();
     };
-    pc.onconnectionstatechange = () => {
+    pc.onconnectionstatechange = async () => {
       if (pc.connectionState === "failed") {
+        this.log(`Video from ${incoming.name} failed: ${await describeFailure(pc)}`);
         this.disconnect(incoming);
-        this.fail(`Could not open a direct video connection to ${incoming.name}.`);
+        this.fail(
+          `Could not open a direct video connection to ${incoming.name}. Details in Settings > Network log.`,
+        );
       }
     };
     await pc.setRemoteDescription({ type: "offer", sdp });
+    await addWaitingCandidates(pc);
     await pc.setLocalDescription(await pc.createAnswer());
     await candidates(pc);
     if (incoming.pc !== pc) return;
@@ -241,6 +270,9 @@ export class ScreenShare {
       share: incoming.share,
       sdp: pc.localDescription!.sdp,
     });
+    trickleLate(pc, (candidate) =>
+      this.signal(incoming.room, from, { kind: "candidate", share: incoming.share, candidate }),
+    );
   }
 
   private signal(room: string, to: string, signal: Signal) {

@@ -41,11 +41,23 @@ export default function App() {
   const { push } = toasts;
   const [share, setShare] = useState(idle);
   const [screens] = useState(
-    () => new ScreenShare(sendSignal, setShare, (text, e) => push(errorToast("Screen", text, e))),
+    () =>
+      new ScreenShare(
+        sendSignal,
+        setShare,
+        (text, e) => push(errorToast("Screen", text, e)),
+        (text) => dispatch({ type: "log", text }),
+      ),
   );
   const [voiceState, setVoiceState] = useState(silent);
   const [voice] = useState(
-    () => new Voice(sendSignal, setVoiceState, (text, e) => push(errorToast("Voice", text, e))),
+    () =>
+      new Voice(
+        sendSignal,
+        setVoiceState,
+        (text, e) => push(errorToast("Voice", text, e)),
+        (text) => dispatch({ type: "log", text }),
+      ),
   );
 
   useEffect(() => {

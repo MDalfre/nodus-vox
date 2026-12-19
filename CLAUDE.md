@@ -75,6 +75,9 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
 - Opt-in: the sharer announces `live`, and only friends who click Watch get a connection.
 - One connection per viewer (the sharer encodes and uploads once **per viewer**), 720p30, up to
   4 Mbps each. Fine for 2-3 viewers. The tree below is still the plan for larger groups.
+- The offer/answer carries the addresses found within 3 s; any found later follow as `candidate`
+  (`v-candidate`) signals. A failed connection writes both sides' addresses and the attempts to the
+  network log (`describeFailure` in `rtc.ts`).
 - A public STUN server (Cloudflare) tells each side its public address; it sees IPs, nothing else.
   No TURN: if a direct connection is impossible, there is no video.
 
