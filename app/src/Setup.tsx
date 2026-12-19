@@ -1,5 +1,4 @@
 import { FormEvent, useState } from "react";
-import logo from "./logo.svg";
 import { RoomChoice, RoomFields, SavedRoom, useRoomChoice } from "./RoomForm";
 
 export type Saved = { nick: string; rooms: SavedRoom[] };
@@ -12,6 +11,49 @@ type Props = {
   error: string;
   onStart: (nick: string, choice: RoomChoice) => void;
 };
+
+/**
+ * The logo's mark (the V of three nodes) without its square, drawn large behind the form. One
+ * gradient spans the whole drawing, so it fades from the top right to the bottom left.
+ */
+function BackgroundMark() {
+  return (
+    <svg className="setup-mark" viewBox="0 0 512 512" aria-hidden="true">
+      <defs>
+        <linearGradient
+          id="mark-fade"
+          x1="512"
+          y1="0"
+          x2="80"
+          y2="460"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0" style={{ stopColor: "var(--accent)", stopOpacity: 0.3 }} />
+          <stop offset="1" style={{ stopColor: "var(--accent)", stopOpacity: 0.03 }} />
+        </linearGradient>
+      </defs>
+      <g fill="url(#mark-fade)" stroke="url(#mark-fade)">
+        <path
+          d="M128 146 256 372 384 146"
+          fill="none"
+          strokeWidth="48"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M128 146H384"
+          fill="none"
+          strokeWidth="16"
+          strokeDasharray="2 38"
+          strokeLinecap="round"
+        />
+        <circle cx="128" cy="146" r="54" stroke="none" />
+        <circle cx="384" cy="146" r="54" stroke="none" />
+        <circle cx="256" cy="372" r="62" stroke="none" />
+      </g>
+    </svg>
+  );
+}
 
 /**
  * The first screen. With saved channels it is only the nickname and "Enter", which opens all of
@@ -41,64 +83,64 @@ export function Setup({ saved, error, onStart }: Props) {
   }
 
   return (
-    <form className="setup" onSubmit={submit}>
-      <h1 className="brand">
-        <img src={logo} alt="" />
-        NodusV
-      </h1>
-      <label>
-        Nickname
-        <input
-          value={nick}
-          onChange={(e) => setNick(e.target.value)}
-          maxLength={24}
-          required
-          autoFocus={!nick}
-        />
-      </label>
-      {quick ? (
-        <>
-          <p className="hint">
-            {names.length === 1
-              ? `Your channel #${names[0]} opens when you enter.`
-              : `Your ${names.length} channels open when you enter.`}
-          </p>
-          {error && <p className="error">{error}</p>}
-          <button className="primary" autoFocus={!!nick}>
-            Enter
-          </button>
-          <p className="links">
-            <button type="button" className="link" onClick={() => open("join")}>
-              Join with an invite
+    <div className="setup-page">
+      <BackgroundMark />
+      <form className="setup" onSubmit={submit}>
+        <h1 className="brand">NodusV</h1>
+        <label>
+          Nickname
+          <input
+            value={nick}
+            onChange={(e) => setNick(e.target.value)}
+            maxLength={24}
+            required
+            autoFocus={!nick}
+          />
+        </label>
+        {quick ? (
+          <>
+            <p className="hint">
+              {names.length === 1
+                ? `Your channel #${names[0]} opens when you enter.`
+                : `Your ${names.length} channels open when you enter.`}
+            </p>
+            {error && <p className="error">{error}</p>}
+            <button className="primary" autoFocus={!!nick}>
+              Enter
             </button>
-            <button type="button" className="link" onClick={() => open("create")}>
-              Create a channel
-            </button>
-          </p>
-          <details>
-            <summary>Did the server address change?</summary>
-            <label>
-              New server IP
-              <input value={room.newServer} onChange={(e) => room.setNewServer(e.target.value)} />
-            </label>
-          </details>
-        </>
-      ) : (
-        <>
-          <RoomFields form={room} starting />
-          {error && <p className="error">{error}</p>}
-          <button className="primary">
-            {room.kind === "create" ? "Create and enter" : "Enter"}
-          </button>
-          {names.length > 0 && (
             <p className="links">
-              <button type="button" className="link" onClick={() => setAdding(false)}>
-                Back to my channels
+              <button type="button" className="link" onClick={() => open("join")}>
+                Join with an invite
+              </button>
+              <button type="button" className="link" onClick={() => open("create")}>
+                Create a channel
               </button>
             </p>
-          )}
-        </>
-      )}
-    </form>
+            <details>
+              <summary>Did the server address change?</summary>
+              <label>
+                New server IP
+                <input value={room.newServer} onChange={(e) => room.setNewServer(e.target.value)} />
+              </label>
+            </details>
+          </>
+        ) : (
+          <>
+            <RoomFields form={room} starting />
+            {error && <p className="error">{error}</p>}
+            <button className="primary">
+              {room.kind === "create" ? "Create and enter" : "Enter"}
+            </button>
+            {names.length > 0 && (
+              <p className="links">
+                <button type="button" className="link" onClick={() => setAdding(false)}>
+                  Back to my channels
+                </button>
+              </p>
+            )}
+          </>
+        )}
+      </form>
+    </div>
   );
 }
