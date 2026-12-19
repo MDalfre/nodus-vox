@@ -28,8 +28,8 @@ function BackgroundMark() {
           y2="460"
           gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0" style={{ stopColor: "var(--accent)", stopOpacity: 0.3 }} />
-          <stop offset="1" style={{ stopColor: "var(--accent)", stopOpacity: 0.03 }} />
+          <stop offset="0" style={{ stopColor: "var(--accent)", stopOpacity: 0.12 }} />
+          <stop offset="1" style={{ stopColor: "var(--accent)", stopOpacity: 0.02 }} />
         </linearGradient>
       </defs>
       <g fill="url(#mark-fade)" stroke="url(#mark-fade)">

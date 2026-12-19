@@ -63,7 +63,7 @@ form { display: grid; gap: 12px; }
 .brand img { width: 32px; height: 32px; }
 .setup-page { position: relative; min-height: 100vh; overflow: hidden; display: grid; }
 /* The big mark behind the form: centred on it, then nudged to the right. */
-.setup-mark { position: absolute; top: 50%; left: 50%; width: min(620px, 92vh); transform: translate(calc(-50% + 140px), -50%); pointer-events: none; }
+.setup-mark { position: absolute; top: 50%; left: 50%; width: min(900px, 130vh); transform: translate(calc(-50% + 280px), -50%); pointer-events: none; }
 .setup { position: relative; width: 100%; max-width: 380px; margin: 0 auto; align-content: center; padding: 24px; }
 .setup .brand { font-size: 2.6rem; }
 /* Segmented control: a rail with its own background, the chosen segment raised on it. */
