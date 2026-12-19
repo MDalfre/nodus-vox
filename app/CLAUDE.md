@@ -19,6 +19,9 @@ This is only an adapter over the `nodus_vox::core` library: networking and rooms
 - `src/microphone.ts`: capture and noise filter; `src/playback.ts`: a friend's voice and its volume.
 - `src/Members.tsx`, `src/VoicePanel.tsx`: the sidebar. Colours are the variables in `App.css`; fonts (Inter, Space Grotesk) are bundled with `@fontsource`.
 - `src/voice.ts`: the voice channel of a room; `src/rtc.ts`: what it shares with the screen.
+- `src/netinfo.ts`: tests our connection (public IPv4, IPv6, easy or hard NAT, via the same STUN
+  server on ports 3478 and 53) and sends friends an `n-info` signal with yes/no and the NAT kind,
+  never addresses. Shown as a `v6`/`v4` tag next to each name and in Settings > Your connection.
 - `src/share.ts`: screen sharing (WebRTC); `src/Video.tsx` shows a friend's screen.
 - `src/Setup.tsx` (first screen), `src/Chat.tsx`, `src/RoomForm.tsx`.
 

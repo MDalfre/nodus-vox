@@ -10,6 +10,15 @@ import { Action, initialState, NodeEvent, reducer } from "./state";
 import { errorToast } from "./errors";
 import { ToastContext, Toasts, useToastList } from "./toasts";
 import { UpdateBar } from "./Updater";
+import {
+  NetInfo,
+  netSignal,
+  PeerNet,
+  probe,
+  readNetSignal,
+  samePeerNet,
+  toPeerNet,
+} from "./netinfo";
 import "./App.css";
 
 /** Which part of the app a failed command belongs to, for the toast. */
@@ -24,6 +33,9 @@ const SOURCES: Record<string, string> = {
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 const sendSignal = (room: string, to: string, data: string) => invoke("signal", { room, to, data });
+
+/** How often our connection is checked again (a router may get IPv6, a laptop change networks). */
+const NET_CHECK_MS = 10 * 60_000;
 
 export default function App() {
   const [state, dispatchAt] = useReducer(reducer, initialState);
@@ -50,6 +62,12 @@ export default function App() {
         (text) => dispatch({ type: "log", text }),
       ),
   );
+  const [net, setNet] = useState<NetInfo>();
+  const [checkingNet, setCheckingNet] = useState(false);
+  // Read inside the event listener, which is set up once.
+  const sentNet = useRef<PeerNet>(undefined);
+  const rooms = useRef(state.rooms);
+  rooms.current = state.rooms;
   const [voiceState, setVoiceState] = useState(silent);
   const [voice] = useState(
     () =>
@@ -64,6 +82,8 @@ export default function App() {
   useEffect(() => {
     const unlisten = listen<NodeEvent>("node-event", ({ payload }) => {
       if (payload.type === "friendJoined") {
+        if (sentNet.current)
+          void sendSignal(payload.room, payload.id, netSignal(sentNet.current)).catch(() => {});
         screens.friendJoined(payload.room, payload.id);
         voice.friendJoined(payload.room, payload.id);
       }
@@ -78,6 +98,8 @@ export default function App() {
       if (payload.type === "signal") {
         void screens.receive(payload.room, payload.id, payload.name, payload.data);
         void voice.receive(payload.room, payload.id, payload.data);
+        const theirs = readNetSignal(payload.data);
+        if (theirs) dispatch({ type: "peerNet", id: payload.id, net: theirs });
       }
       dispatch(payload);
     });
@@ -89,6 +111,38 @@ export default function App() {
       });
     return () => void unlisten.then((stop) => stop());
   }, [screens, voice, dispatch]);
+
+  /** Tests our connection and tells every friend online if it changed. */
+  const checkNet = useCallback(async () => {
+    setCheckingNet(true);
+    try {
+      const info = await probe();
+      setNet(info);
+      const mine = toPeerNet(info);
+      if (samePeerNet(mine, sentNet.current)) return;
+      sentNet.current = mine;
+      for (const room of rooms.current) {
+        for (const id of Object.keys(room.online))
+          void sendSignal(room.name, id, netSignal(mine)).catch(() => {});
+      }
+    } catch (e) {
+      dispatch({ type: "log", text: `Could not test the connection: ${e}` });
+    } finally {
+      setCheckingNet(false);
+    }
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (!online) return;
+    void checkNet();
+    const timer = setInterval(() => void checkNet(), NET_CHECK_MS);
+    const again = () => void checkNet();
+    window.addEventListener("online", again);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", again);
+    };
+  }, [online, checkNet]);
 
   // We are only in the room we are looking at, plus any where something is going on.
   const active = useMemo(() => {
@@ -165,6 +219,9 @@ export default function App() {
         share={share}
         voice={voiceState}
         voiceControls={voice}
+        net={net}
+        checkingNet={checkingNet}
+        onCheckNet={() => void checkNet()}
         onWatch={(id) => screens.watch(id)}
         onStopWatching={(id) => screens.stopWatching(id)}
         onShare={(room, friends) => screens.start(room, friends)}

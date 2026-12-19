@@ -77,7 +77,10 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
   4 Mbps each. Fine for 2-3 viewers. The tree below is still the plan for larger groups.
 - The offer/answer carries the addresses found within 3 s; any found later follow as `candidate`
   (`v-candidate`) signals. A failed connection writes both sides' addresses and the attempts to the
-  network log (`describeFailure` in `rtc.ts`).
+  network log (`describeFailure` in `rtc.ts`, read from both descriptions plus the late addresses,
+  since the browser forgets failed attempts).
+- Each member tests its own connection (`app/src/netinfo.ts`) and tells friends whether it has IPv4,
+  IPv6 and an easy or hard NAT (an `n-info` signal, no addresses): the `v6`/`v4` tag by each name.
 - A public STUN server (Cloudflare) tells each side its public address; it sees IPs, nothing else.
   No TURN: if a direct connection is impossible, there is no video.
 

@@ -1,5 +1,7 @@
 // The screen state, built entirely from the events the Rust side emits.
 
+import { PeerNet } from "./netinfo";
+
 export type NodeEvent =
   | { type: "roomJoined"; room: string; invite: string; new: boolean }
   | { type: "roomLeft"; room: string }
@@ -49,11 +51,16 @@ export type State = {
   server: ServerStatus;
   /** By PeerId, for everyone we have had a connection with. */
   links: Record<string, LinkKind>;
+  /** What each friend told us about their connection, by PeerId. */
+  nets: Record<string, PeerNet>;
 };
 
 /** Every action carries the time it happened, so that the reducer itself stays pure. */
 export type Action = (
-  NodeEvent | { type: "select"; room: string } | { type: "said"; room: string; text: string }
+  | NodeEvent
+  | { type: "select"; room: string }
+  | { type: "said"; room: string; text: string }
+  | { type: "peerNet"; id: string; net: PeerNet }
 ) & { at: number };
 
 export const initialState: State = {
@@ -62,6 +69,7 @@ export const initialState: State = {
   log: [],
   server: "connecting",
   links: {},
+  nets: {},
 };
 
 /** Keeps memory bounded on long sessions. */
@@ -166,5 +174,7 @@ export function reducer(state: State, action: Action): State {
       return { ...state, server: action.status };
     case "peerLink":
       return { ...state, links: { ...state.links, [action.id]: action.kind } };
+    case "peerNet":
+      return { ...state, nets: { ...state.nets, [action.id]: action.net } };
   }
 }

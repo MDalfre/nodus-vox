@@ -11,6 +11,7 @@ import {
   ReportError,
   SendSignal,
   trickleLate,
+  watchAttempts,
 } from "./rtc";
 
 /**
@@ -203,6 +204,7 @@ export class ScreenShare {
     const out = this.outgoing;
     if (!out) return;
     const pc = new RTCPeerConnection(ICE);
+    watchAttempts(pc);
     out.viewers.set(id, pc);
     for (const track of out.media.getTracks()) {
       if (track.kind === "video") track.contentHint = "motion";
@@ -246,6 +248,7 @@ export class ScreenShare {
   private async answer(from: string, incoming: Incoming, sdp: string) {
     incoming.pc?.close();
     const pc = new RTCPeerConnection(ICE);
+    watchAttempts(pc);
     incoming.pc = pc;
     pc.ontrack = (event) => {
       incoming.media = event.streams[0];

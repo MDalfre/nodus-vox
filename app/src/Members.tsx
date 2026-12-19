@@ -2,6 +2,7 @@ import { useState } from "react";
 import { personColor } from "./colors";
 import { Direct, Mic, MicOff, NoConnection, Relayed, Speaker, Unlinked } from "./icons";
 import { LinkKind } from "./state";
+import { PeerNet, quality, verdict } from "./netinfo";
 import { VoiceMember } from "./voice";
 
 /** "Bob (a1b2c3)" → "Bob". The full form stays in the tooltip. */
@@ -15,6 +16,8 @@ export type Person = {
   speaking: boolean;
   /** How we reach them; unknown for ourselves. */
   link?: LinkKind;
+  /** What their connection allows; unknown until they tell us (older versions never do). */
+  net?: PeerNet;
   /** Set while they are in the voice channel of this room. */
   voice?: Pick<VoiceMember, "muted" | "failed" | "volume">;
 };
@@ -47,6 +50,23 @@ export function Link({ kind }: { kind?: LinkKind }) {
   }
 }
 
+const ROUTER = { easy: "friendly", hard: "hard (new port per friend)", unknown: "unknown" };
+
+/** "v6" or "v4", coloured by how likely direct voice and video are. Details in the tooltip. */
+export function NetTag({ net, mine }: { net?: PeerNet; mine?: boolean }) {
+  if (!net) return null;
+  const details = [
+    `IPv4: ${net.v4 ? "yes" : "no"}`,
+    `IPv6: ${net.v6 ? "yes" : "no"}`,
+    `Router: ${ROUTER[net.nat]}`,
+  ].join(" · ");
+  return (
+    <span className={`net ${quality(net)}`} title={`${details}\n${verdict(net, !!mine)}`}>
+      {net.v6 ? "v6" : "v4"}
+    </span>
+  );
+}
+
 /**
  * The people under a room. A friend in voice is a button: clicking it, right clicking it or the
  * speaker that shows on hover opens their volume.
@@ -57,7 +77,7 @@ export function Members({ people, onVolume }: Props) {
 
   return (
     <ul className="members">
-      {people.map(({ id, name, me, live, speaking, link, voice }) => {
+      {people.map(({ id, name, me, live, speaking, link, net, voice }) => {
         const adjustable = !me && voice;
         const row = (
           <>
@@ -70,6 +90,7 @@ export function Members({ people, onVolume }: Props) {
             <span className="name">{short(name)}</span>
             {me && <small>(you)</small>}
             {!me && <Link kind={link} />}
+            <NetTag net={net} mine={me} />
             {voice &&
               (voice.failed ? (
                 <NoConnection title="No direct connection" />

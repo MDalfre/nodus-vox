@@ -12,6 +12,7 @@ import {
   ReportError,
   SendSignal,
   trickleLate,
+  watchAttempts,
 } from "./rtc";
 
 /**
@@ -291,6 +292,7 @@ export class Voice {
   private connection(member: Member, mine: Mine) {
     this.disconnect(member);
     const pc = new RTCPeerConnection(ICE);
+    watchAttempts(pc);
     member.pc = pc;
     pc.ontrack = (event) => {
       const id = [...this.members].find(([, other]) => other === member)?.[0] ?? "";

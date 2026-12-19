@@ -22,6 +22,7 @@ import { Room, ServerStatus, State } from "./state";
 import { Video } from "./Video";
 import { Voice, VoiceState } from "./voice";
 import { Settings } from "./Settings";
+import { NetInfo, toPeerNet } from "./netinfo";
 import { UserBar } from "./UserBar";
 import { VoicePanel } from "./VoicePanel";
 
@@ -33,6 +34,10 @@ type Props = {
   share: ShareState;
   voice: VoiceState;
   voiceControls: Voice;
+  /** Our connection, once tested. */
+  net?: NetInfo;
+  checkingNet: boolean;
+  onCheckNet: () => void;
   onShare: (room: string, friends: string[]) => void;
   onStopSharing: () => void;
   onWatch: (id: string) => void;
@@ -176,6 +181,7 @@ export function Chat(props: Props) {
       live: share.sharing === r.name,
       speaking: inThisVoice && speaking.includes("me"),
       voice: inThisVoice ? { muted: voice.muted, failed: false, volume: 1 } : undefined,
+      net: props.net && toPeerNet(props.net),
     };
     const friends = Object.entries(r.online).map(([id, name]) => {
       const member = voice.members[id]?.room === r.name ? voice.members[id] : undefined;
@@ -185,6 +191,7 @@ export function Chat(props: Props) {
         live: share.screens.some((screen) => screen.room === r.name && screen.id === id),
         speaking: !!member && speaking.includes(id),
         link: state.links[id],
+        net: state.nets[id],
         voice: member,
       };
     });
@@ -443,6 +450,9 @@ export function Chat(props: Props) {
           voice={voice}
           controls={voiceControls}
           log={state.log}
+          net={props.net}
+          checkingNet={props.checkingNet}
+          onCheckNet={props.onCheckNet}
           onClose={() => setSettings(false)}
         />
       )}
