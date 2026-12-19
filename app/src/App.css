@@ -9,6 +9,10 @@
   --accent: #2dd4bf;
   --ink: #06201c;
   --danger: #e5484d;
+  /* White text on it reaches 5.7:1 (the LIVE badge, "Stop" buttons). */
+  --danger-strong: #c4262c;
+  /* Borders of fields: 3.7:1 on --bg, as WCAG 1.4.11 asks of controls. Dividers keep --line. */
+  --field-border: #5f7378;
   color-scheme: dark;
   font: 14px/1.5 "Inter Variable", "Segoe UI", system-ui, sans-serif;
   background: var(--bg);
@@ -17,7 +21,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 h1, h2 { margin: 0; }
-h2 { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 ul { list-style: none; margin: 0; padding: 0; }
 small, .hint { color: var(--muted); }
 .hint { margin: 0; }
@@ -28,7 +32,7 @@ details label { margin-top: 8px; }
 
 /* Controls */
 input, select, button { font: inherit; color: var(--text); border-radius: 6px; border: 1px solid var(--line); }
-input, select { background: var(--bg); padding: 8px 10px; width: 100%; }
+input, select { background: var(--bg); padding: 8px 10px; width: 100%; border-color: var(--field-border); }
 /* A field shows focus with its border; the thick outline is only for keyboard focus elsewhere. */
 input:focus, select:focus { outline: none; border-color: var(--accent); }
 select:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -36,7 +40,7 @@ input[type="range"] { padding: 0; border: 0; background: none; accent-color: var
 button { display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--raised); border-color: transparent; padding: 8px 12px; cursor: pointer; }
 button:hover { border-color: var(--accent); }
 button.primary { background: var(--accent); color: var(--ink); font-weight: 600; }
-button.stop { background: var(--danger); color: #fff; font-weight: 600; }
+button.stop { background: var(--danger-strong); color: #fff; font-weight: 600; }
 button.danger { color: #ff6b70; }
 button.quiet { background: none; color: var(--muted); }
 button.quiet:hover { color: var(--text); }
@@ -44,7 +48,8 @@ button.secondary { background: none; border-color: color-mix(in srgb, var(--acce
 button.secondary:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: var(--accent); }
 button[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 button[aria-disabled="true"]:hover { background: none; border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
-.icon-button { padding: 8px; }
+/* At least 32 px to click. */
+.icon-button { padding: 6px; min-width: 32px; min-height: 32px; }
 button.small { padding: 2px 8px; font-size: 12px; }
 button.active { border-color: var(--accent); }
 .icon { width: 1.1em; height: 1.1em; flex: none; }
@@ -85,7 +90,7 @@ aside > .channels { flex: 1; min-height: 0; overflow-y: auto; display: flex; fle
 .card { padding: 12px; background: var(--raised); border-radius: 8px; }
 .card input, .card select { background: var(--bg); }
 .card-title { display: flex; align-items: center; justify-content: space-between; margin: -4px -6px -4px 0; }
-.card-title .icon-button { padding: 4px; }
+
 
 /* Menus, dialogs, toasts */
 .menu { position: fixed; z-index: 20; min-width: 170px; padding: 4px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.45); }
@@ -96,23 +101,26 @@ aside > .channels { flex: 1; min-height: 0; overflow-y: auto; display: flex; fle
 .confirm h2 { font-size: 1.05rem; letter-spacing: 0; text-transform: none; color: var(--text); }
 .confirm p { color: var(--muted); margin: 8px 0 16px; }
 .toasts { position: fixed; z-index: 30; right: 16px; bottom: 16px; display: grid; gap: 8px; width: min(360px, calc(100vw - 32px)); }
-.toast { display: flex; align-items: flex-start; gap: 8px; padding: 10px 6px 10px 12px; background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); animation: toast-in 160ms ease-out; }
+.toast { display: flex; align-items: flex-start; gap: 8px; padding: 4px 4px 4px 12px; background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); animation: toast-in 160ms ease-out; }
 .toast.error { border-left-color: var(--danger); }
-.toast p { margin: 0; flex: 1; padding-top: 1px; }
-.toast .icon-button { padding: 4px; }
+.toast p { margin: 0; flex: 1; padding: 6px 0; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 .members { padding: 4px 0 2px 10px; }
-.member { display: flex; align-items: center; gap: 7px; padding: 2px 4px; border-radius: 6px; }
+.member { display: flex; align-items: center; gap: 7px; padding: 2px 4px; border-radius: 6px; min-width: 0; }
+.member-row { display: flex; align-items: center; }
+.member-row .member { flex: 1; justify-content: flex-start; background: none; border-color: transparent; font-weight: inherit; text-align: left; }
+.member-row .member:hover { background: var(--raised); border-color: transparent; }
+/* The speaker shows on hover or keyboard focus, but keeps its place so nothing moves. */
+.speaker { min-height: 28px; visibility: hidden; color: var(--muted); }
+.member-row:hover .speaker, .member-row:focus-within .speaker, .member-row .member[aria-expanded="true"] + .speaker { visibility: visible; }
 .member .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .member .icon { color: var(--muted); }
-.adjustable { cursor: pointer; }
-.adjustable:hover { background: var(--raised); }
 .avatar { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--raised); font-size: 12px; font-weight: 700; }
 .avatar.speaking { box-shadow: 0 0 0 2px var(--accent); }
 .volume { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px 35px; }
 .volume button { white-space: nowrap; }
-em { font: 700 0.6rem/1 sans-serif; background: var(--danger); color: #fff; border-radius: 4px; padding: 3px 4px; }
+em { font: 700 11px/1 "Inter Variable", sans-serif; font-style: normal; letter-spacing: 0.04em; background: var(--danger-strong); color: #fff; border-radius: 4px; padding: 3px 5px; }
 .server { display: flex; align-items: center; gap: 7px; margin: -2px 0 6px; font-size: 0.8rem; color: var(--muted); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
 .server.good .dot { background: var(--accent); }
@@ -166,3 +174,13 @@ figcaption { display: flex; justify-content: space-between; align-items: center;
 .presence span { color: var(--text); }
 .composer { grid-template-columns: 1fr auto; }
 .composer input { background: var(--panel); }
+
+/* Narrow window (the minimum is 640 px): a slimmer sidebar, and header buttons keep only their
+   icon. The text stays for screen readers, hidden the accessible way. */
+@media (max-width: 760px) {
+  .chat { grid-template-columns: 210px 1fr; }
+  header { flex-wrap: nowrap; }
+  header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header button { padding: 8px; min-width: 36px; }
+  header .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

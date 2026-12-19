@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { personColor } from "./colors";
-import { Direct, Mic, MicOff, NoConnection, Relayed, Unlinked } from "./icons";
+import { Direct, Mic, MicOff, NoConnection, Relayed, Speaker, Unlinked } from "./icons";
 import { LinkKind } from "./state";
 import { VoiceMember } from "./voice";
 
@@ -47,43 +47,71 @@ export function Link({ kind }: { kind?: LinkKind }) {
   }
 }
 
-/** The people under a room. Clicking a friend who is in voice shows their volume. */
+/**
+ * The people under a room. A friend in voice is a button: clicking it, right clicking it or the
+ * speaker that shows on hover opens their volume.
+ */
 export function Members({ people, onVolume }: Props) {
   const [adjusting, setAdjusting] = useState("");
+  const toggle = (id: string) => setAdjusting(adjusting === id ? "" : id);
 
   return (
     <ul className="members">
       {people.map(({ id, name, me, live, speaking, link, voice }) => {
         const adjustable = !me && voice;
-        return (
-          <li key={id}>
-            <div
-              className={adjustable ? "member adjustable" : "member"}
-              title={adjustable ? `${name}: click to change the volume` : name}
-              onClick={() => adjustable && setAdjusting(adjusting === id ? "" : id)}
+        const row = (
+          <>
+            <span
+              className={speaking ? "avatar speaking" : "avatar"}
+              style={me ? undefined : { background: personColor(id), color: "var(--bg)" }}
             >
-              <span
-                className={speaking ? "avatar speaking" : "avatar"}
-                style={me ? undefined : { background: personColor(id), color: "var(--bg)" }}
-              >
-                {[...short(name)][0]?.toUpperCase()}
-              </span>
-              <span className="name" title={name}>
-                {short(name)}
-              </span>
-              {me && <small>(you)</small>}
-              {!me && <Link kind={link} />}
-              {voice &&
-                (voice.failed ? (
-                  <NoConnection title="No direct connection" />
-                ) : voice.muted ? (
-                  <MicOff title="Muted" />
-                ) : (
-                  <Mic title="In voice" />
-                ))}
-              {voice && voice.volume !== 1 && <small>{Math.round(voice.volume * 100)}%</small>}
-              {live && <em>LIVE</em>}
-            </div>
+              {[...short(name)][0]?.toUpperCase()}
+            </span>
+            <span className="name">{short(name)}</span>
+            {me && <small>(you)</small>}
+            {!me && <Link kind={link} />}
+            {voice &&
+              (voice.failed ? (
+                <NoConnection title="No direct connection" />
+              ) : voice.muted ? (
+                <MicOff title="Muted" />
+              ) : (
+                <Mic title="In voice" />
+              ))}
+            {voice && voice.volume !== 1 && <small>{Math.round(voice.volume * 100)}%</small>}
+            {live && <em>LIVE</em>}
+          </>
+        );
+        return (
+          <li key={id} className={adjustable ? "adjustable" : undefined}>
+            {adjustable ? (
+              <div className="member-row">
+                <button
+                  className="member"
+                  aria-expanded={adjusting === id}
+                  title={`${name}: click or right click to change the volume`}
+                  onClick={() => toggle(id)}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    toggle(id);
+                  }}
+                >
+                  {row}
+                </button>
+                <button
+                  className="quiet icon-button speaker"
+                  aria-label={`Volume of ${short(name)}`}
+                  title="Volume"
+                  onClick={() => toggle(id)}
+                >
+                  <Speaker />
+                </button>
+              </div>
+            ) : (
+              <div className="member" title={name}>
+                {row}
+              </div>
+            )}
             {adjustable && adjusting === id && (
               <div className="volume">
                 <input
@@ -95,7 +123,12 @@ export function Members({ people, onVolume }: Props) {
                   value={Math.round(voice.volume * 100)}
                   onChange={(e) => onVolume(id, Number(e.target.value) / 100)}
                 />
-                <button className="small" title="Back to 100%" onClick={() => onVolume(id, 1)}>
+                <button
+                  className="quiet icon-button"
+                  aria-label="Back to 100%"
+                  title="Back to 100%"
+                  onClick={() => onVolume(id, 1)}
+                >
                   ↺
                 </button>
               </div>

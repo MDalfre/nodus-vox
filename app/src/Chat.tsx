@@ -230,31 +230,32 @@ export function Chat(props: Props) {
               {voice.room !== room.name && (
                 <button
                   className="primary"
+                  title="Join voice"
                   onClick={() => void voiceControls.join(room.name, Object.keys(room.online))}
                 >
                   <Mic />
-                  Join voice
+                  <span className="label">Join voice</span>
                 </button>
               )}
               {share.sharing === room.name ? (
-                <button className="stop" onClick={props.onStopSharing}>
+                <button className="stop" title="Stop sharing" onClick={props.onStopSharing}>
                   <Stop />
-                  Stop sharing ({share.viewers} watching)
+                  <span className="label">Stop sharing ({share.viewers} watching)</span>
                 </button>
               ) : (
                 <button
                   className="secondary"
                   aria-disabled={alone}
-                  title={alone ? "Nobody else is online in this channel" : undefined}
+                  title={alone ? "Nobody else is online in this channel" : "Share screen"}
                   onClick={() => !alone && props.onShare(room.name, Object.keys(room.online))}
                 >
                   <Screen />
-                  Share screen
+                  <span className="label">Share screen</span>
                 </button>
               )}
               <button className="quiet" title="Copy the invite code" onClick={() => copy(room)}>
                 <AddPerson />
-                Invite
+                <span className="label">Invite</span>
               </button>
               <button
                 className="quiet icon-button"
