@@ -7,7 +7,7 @@ export type MeetingPoint = { name: string; ip: string };
  * Built into the app. The IP must be the server's fixed address: when the server moves, update it
  * here and ship a new version (invites already sent keep the old IP inside them).
  */
-export const BUILT_IN: MeetingPoint[] = [{ name: "Global SP #1", ip: "15.228.59.142" }];
+export const BUILT_IN: MeetingPoint[] = [{ name: "Global SP #1", ip: "18.230.248.94" }];
 
 const CUSTOM_KEY = "nodusvox.meetingPoints";
 /** Same limit as the server's `--name`. */

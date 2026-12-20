@@ -111,7 +111,8 @@ The developer is a Kotlin/Java dev learning Rust through this project. Always:
   - [x] 2.2 Circuit relay v2 (fallback through the server)
   - [ ] 2.3 Hole punching with DCUtR: implemented, **pending a test between two real networks** (needs
         clients behind two different routers)
-        Server deployed on AWS (see `../nodus-vox-server/CLAUDE.md`); relay over the internet works.
+        Server "Global SP #1" on AWS Lightsail, `18.230.248.94` (see `../nodus-vox-server/CLAUDE.md`);
+        relay over the internet works.
   - [ ] 2.4 AutoNAT (postponed: needed only to choose media forwarders)
 - [x] 3. Rooms via invite code, saved room list, known-peer cache and Kademlia DHT as plan B
   - [x] 3.1 Secret key, invite code, encrypted messages and nicknames
