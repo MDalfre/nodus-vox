@@ -36,6 +36,13 @@ pub enum Command {
     Leave {
         room: String,
     },
+    /// Moves rooms to another server, for when theirs moved or is gone: their saved invites, and
+    /// the codes shared from now on, carry the new address. The room key does not change, so
+    /// friends with the old code still meet us there once they move too.
+    ChangeServer {
+        rooms: Vec<String>,
+        server: Multiaddr,
+    },
 }
 
 /// Core → adapter. Rooms are identified by their local name.
@@ -102,6 +109,17 @@ pub enum Event {
         peer: PeerId,
         address: Multiaddr,
         name: String,
+    },
+    /// We could not connect to a server. Sent once, and again only after it has worked meanwhile.
+    /// `rooms` are the ones using it: `Command::ChangeServer` can move them elsewhere.
+    ServerUnreachable {
+        address: Multiaddr,
+        rooms: Vec<String>,
+    },
+    /// A room's invite changed (`Command::ChangeServer`): share this one from now on.
+    InviteChanged {
+        room: String,
+        invite: Invite,
     },
     /// How the server sees us: our public address.
     PublicAddress {

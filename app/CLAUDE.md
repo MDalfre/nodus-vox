@@ -29,6 +29,8 @@ This is only an adapter over the `nodus_vox::core` library: networking and rooms
 - Users read "meeting point" for the server (nodus-vox-server); code keeps `server`.
   `src/meetingPoints.ts`: the built-in ones (`BUILT_IN`, name + fixed IPv4: update it when the server
   moves) and the user's own, added with "+ Add…" on the Create tab and kept in `localStorage`.
+- `src/MeetingPointBar.tsx`: a bar at the top when a channel's meeting point does not answer (an old
+  IP in an invite, usually); "Use it" calls `change_server` and the channel's invite code changes.
 
 Check with `npm run build` and, in `src-tauri`, `cargo clippy --all-targets -- -D warnings`.
 

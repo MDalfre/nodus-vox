@@ -27,6 +27,9 @@ body { margin: 0; }
 .update-bar p { margin: 0; flex: 1; font-size: 0.9rem; }
 .update-bar button { padding: 5px 12px; }
 .update-bar progress { width: 160px; accent-color: var(--accent); }
+/* Same bar, in the warning colour: a channel's meeting point does not answer. */
+.meeting-bar { background: color-mix(in srgb, #e5b84d 14%, var(--panel)); border-bottom-color: color-mix(in srgb, #e5b84d 40%, transparent); }
+.meeting-bar select { width: auto; padding: 5px 8px; }
 h1, h2 { margin: 0; }
 h2 { font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 ul { list-style: none; margin: 0; padding: 0; }

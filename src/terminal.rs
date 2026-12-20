@@ -93,8 +93,19 @@ impl Screen {
 \
                  /join <invite> [name]   join a channel
 \
-                 /leave <name>           leave and forget a channel"
+                 /leave <name>           leave and forget a channel
+\
+                 /move <ip>              move this channel to another server"
             ),
+            "/move" => match crate::core::parse_server(rest) {
+                Ok(server) => {
+                    return Some(Command::ChangeServer {
+                        rooms: vec![self.current.clone()],
+                        server,
+                    });
+                }
+                Err(error) => println!("Usage: /move <ip> ({error:#})"),
+            },
             "/channels" | "/rooms" => self.list(),
             "/channel" | "/room" => {
                 if self.rooms.iter().any(|room| room.name == rest) {
@@ -232,6 +243,13 @@ impl Screen {
             Event::RelayReady => println!("Reachable through the server's relay"),
             Event::ServerName { address, name, .. } => {
                 println!("The server at {address} is called \"{name}\"")
+            }
+            Event::ServerUnreachable { address, rooms } => println!(
+                "Cannot reach the server at {address} ({}). If it moved: /move <new ip>",
+                rooms.join(", ")
+            ),
+            Event::InviteChanged { room, invite } => {
+                println!("New invite code for {room}: {invite}")
             }
             Event::HolePunch { peer, error: None } => {
                 println!("Hole punch with {} succeeded", short_id(&peer));

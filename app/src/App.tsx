@@ -10,6 +10,7 @@ import { Action, initialState, NodeEvent, reducer } from "./state";
 import { errorToast } from "./errors";
 import { ToastContext, Toasts, useToastList } from "./toasts";
 import { UpdateBar } from "./Updater";
+import { MeetingPointBar } from "./MeetingPointBar";
 import {
   NetInfo,
   netSignal,
@@ -188,6 +189,18 @@ export default function App() {
     }
   }
 
+  /** Moves channels whose meeting point stopped answering; their invite codes change with it. */
+  async function moveRooms(rooms: string[], server: string) {
+    if (!(await call("change_server", { rooms, server }))) return false;
+    const channels = rooms.map((room) => `#${room}`).join(", ");
+    push({
+      tone: "info",
+      source: "Network",
+      text: `${channels} moved to a new meeting point, so the invite code changed. Friends who cannot find you need the new one.`,
+    });
+    return true;
+  }
+
   async function start(nick: string, choice: RoomChoice) {
     const server = choice.kind === "join" ? "" : choice.server;
     if (choice.kind === "join" && !(await call("check_invite", { invite: choice.invite }))) return;
@@ -204,6 +217,14 @@ export default function App() {
     <ToastContext.Provider value={toasts.push}>
       <div className="app">
         <UpdateBar />
+        {online && state.unreachable && (
+          <MeetingPointBar
+            ip={state.unreachable.ip}
+            rooms={state.unreachable.rooms}
+            onMove={(server) => moveRooms(state.unreachable?.rooms ?? [], server)}
+            onDismiss={() => dispatch({ type: "dismissUnreachable" })}
+          />
+        )}
         {online ? content() : <Setup saved={saved} error={error} onStart={start} />}
       </div>
       <Toasts toasts={toasts.toasts} onDismiss={toasts.dismiss} />

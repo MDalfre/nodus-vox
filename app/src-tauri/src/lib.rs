@@ -175,6 +175,13 @@ fn leave_room(app: State<'_, App>, room: String) -> Result<(), String> {
     send(&app, Command::Leave { room })
 }
 
+/// Moves channels to another meeting point (just an IP, like the first screen takes).
+#[tauri::command]
+fn change_server(app: State<'_, App>, rooms: Vec<String>, server: String) -> Result<(), String> {
+    let server = parse_server(server.trim()).map_err(text_of)?;
+    send(&app, Command::ChangeServer { rooms, server })
+}
+
 /// Checks an invite before going online, so that a typo is reported on the first screen.
 #[tauri::command]
 fn check_invite(invite: String) -> Result<(), String> {
@@ -198,6 +205,7 @@ pub fn run() {
             join_room,
             leave_room,
             set_active,
+            change_server,
             check_invite
         ])
         .run(tauri::generate_context!())

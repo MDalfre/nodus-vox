@@ -54,6 +54,16 @@ pub enum UiEvent {
         status: ServerStatus,
         name: Option<String>,
     },
+    /// A meeting point that does not answer, by its IP, and the channels that use it.
+    ServerUnreachable {
+        ip: String,
+        rooms: Vec<String>,
+    },
+    /// A channel moved to another meeting point: its invite code is new.
+    InviteChanged {
+        room: String,
+        invite: String,
+    },
     /// How we reach a friend now; sent when it changes. `id` is the same as in `FriendJoined`.
     PeerLink {
         id: String,
@@ -105,6 +115,11 @@ fn without_peer(address: &str) -> &str {
     address.find("/p2p/").map_or(address, |end| &address[..end])
 }
 
+/// "/ip4/1.2.3.4/udp/4001/quic-v1" to "1.2.3.4": what users type and see for a meeting point.
+fn host_of(address: &str) -> &str {
+    address.split('/').nth(2).unwrap_or(address)
+}
+
 impl Translator {
     /// `server` is the one that overrides every room's, if any.
     pub fn new(server: Option<String>) -> Self {
@@ -123,7 +138,7 @@ impl Translator {
     pub fn translate(&mut self, event: Event) -> Vec<UiEvent> {
         let mut out = Vec::new();
         match &event {
-            Event::RoomJoined { invite, .. } => {
+            Event::RoomJoined { invite, .. } | Event::InviteChanged { invite, .. } => {
                 if let Some(server) = &invite.server {
                     self.servers
                         .insert(without_peer(&server.to_string()).to_string());
@@ -292,6 +307,14 @@ fn convert(event: Event) -> UiEvent {
         Event::ServerName { address, name, .. } => {
             log(format!("The server at {address} is called \"{name}\""))
         }
+        Event::ServerUnreachable { address, rooms } => UiEvent::ServerUnreachable {
+            ip: host_of(&address.to_string()).to_string(),
+            rooms,
+        },
+        Event::InviteChanged { room, invite } => UiEvent::InviteChanged {
+            room,
+            invite: invite.to_string(),
+        },
         Event::HolePunch { peer, error: None } => {
             log(format!("Hole punch with {} succeeded", short_id(&peer)))
         }
@@ -323,6 +346,11 @@ mod tests {
             without_peer("/ip4/1.2.3.4/udp/4001/quic-v1"),
             "/ip4/1.2.3.4/udp/4001/quic-v1"
         );
+    }
+
+    #[test]
+    fn host_is_the_ip() {
+        assert_eq!(host_of("/ip4/1.2.3.4/udp/4001/quic-v1"), "1.2.3.4");
     }
 
     #[test]

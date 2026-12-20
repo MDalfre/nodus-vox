@@ -161,6 +161,10 @@ No ports/traits: the two enums are the contract. `core/mod.rs` lists all an adap
 - A server started with `--name` sends it in identify's agent version
   (`nodus-vox-server/0.1.0; name=Global SP #1`); `network::server_name` reads it (cleaned, up to 32
   characters) and the core emits `Event::ServerName`. Servers without a name are shown by IP.
+- A server that fails to connect becomes `Event::ServerUnreachable` (once, again only after it worked
+  meanwhile) with the rooms using it. `Command::ChangeServer` moves rooms to another server: their
+  saved invites are rewritten (`Event::InviteChanged`), the key stays, and a server no room uses is no
+  longer dialed. The window shows a bar to pick a meeting point; the terminal has `/move <ip>`.
 - Rendezvous registrations last 60 s and are renewed every 15 s. A client that just closed may
   still be listed for up to 60 s.
 - Server relay limits: 1 h and 1 MiB per circuit (the libp2p default is 2 min / 128 KiB). Small on

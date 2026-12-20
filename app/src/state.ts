@@ -12,6 +12,8 @@ export type NodeEvent =
   | { type: "signal"; room: string; id: string; name: string; data: string }
   | { type: "log"; text: string }
   | { type: "serverStatus"; status: ServerStatus; name: string | null }
+  | { type: "serverUnreachable"; ip: string; rooms: string[] }
+  | { type: "inviteChanged"; room: string; invite: string }
   | { type: "peerLink"; id: string; kind: LinkKind };
 
 /** "none": no room has a server. "relay": online, and reachable through its relay too. */
@@ -51,6 +53,8 @@ export type State = {
   server: ServerStatus;
   /** What the server calls itself (its `--name`), e.g. "Global SP #1"; null if it has none. */
   serverName: string | null;
+  /** A meeting point that does not answer and the channels using it, until they move or it is dismissed. */
+  unreachable: { ip: string; rooms: string[] } | null;
   /** By PeerId, for everyone we have had a connection with. */
   links: Record<string, LinkKind>;
   /** What each friend told us about their connection, by PeerId. */
@@ -63,6 +67,7 @@ export type Action = (
   | { type: "select"; room: string }
   | { type: "said"; room: string; text: string }
   | { type: "peerNet"; id: string; net: PeerNet }
+  | { type: "dismissUnreachable" }
 ) & { at: number };
 
 export const initialState: State = {
@@ -71,6 +76,7 @@ export const initialState: State = {
   log: [],
   server: "connecting",
   serverName: null,
+  unreachable: null,
   links: {},
   nets: {},
 };
@@ -175,6 +181,21 @@ export function reducer(state: State, action: Action): State {
       return { ...state, log: [...state.log, action.text].slice(-200) };
     case "serverStatus":
       return { ...state, server: action.status, serverName: action.name };
+    case "serverUnreachable":
+      return {
+        ...state,
+        unreachable: action.rooms.length > 0 ? { ip: action.ip, rooms: action.rooms } : null,
+      };
+    case "inviteChanged": {
+      const left = state.unreachable?.rooms.filter((room) => room !== action.room) ?? [];
+      return {
+        ...state,
+        rooms: state.rooms.map((r) => (r.name === action.room ? { ...r, invite: action.invite } : r)),
+        unreachable: state.unreachable && left.length > 0 ? { ...state.unreachable, rooms: left } : null,
+      };
+    }
+    case "dismissUnreachable":
+      return { ...state, unreachable: null };
     case "peerLink":
       return { ...state, links: { ...state.links, [action.id]: action.kind } };
     case "peerNet":

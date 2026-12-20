@@ -65,6 +65,8 @@ struct Server {
     relay_listener: Option<ListenerId>,
     /// What it calls itself (`--name` on the server), once identify tells us.
     name: Option<String>,
+    /// We already said it cannot be reached: a dial fails every 15 s, one event is enough.
+    reported_unreachable: bool,
 }
 
 /// One open connection to a friend.
@@ -273,6 +275,7 @@ impl Worker {
                 dialing: None,
                 relay_listener: None,
                 name: None,
+                reported_unreachable: false,
             });
             self.servers.len() - 1
         })
@@ -302,6 +305,52 @@ impl Worker {
         });
     }
 
+    /// A dial to a server failed: a line for the log each time, an event only the first time.
+    fn server_unreachable(&mut self, index: usize) {
+        let server = &mut self.servers[index];
+        server.dialing = None;
+        let address = server.address.clone();
+        let first = !std::mem::replace(&mut server.reported_unreachable, true);
+        self.warn(format!("cannot reach the server at {address}"));
+        if first {
+            let rooms = self
+                .rooms
+                .iter()
+                .filter(|room| room.server == Some(index))
+                .map(|room| room.name.clone())
+                .collect();
+            self.emit(Event::ServerUnreachable { address, rooms });
+        }
+    }
+
+    /// Points rooms at another server: rewrites their saved invites and dials it.
+    fn change_server(&mut self, names: &[String], address: Multiaddr) -> Result<()> {
+        let index = self.add_server(address.clone());
+        let mut changed = Vec::new();
+        for name in names {
+            let saved = self
+                .profile
+                .rooms
+                .iter_mut()
+                .find(|saved| &saved.name == name)
+                .with_context(|| format!("no channel named {name}"))?;
+            let mut invite = saved.invite()?;
+            invite.server = Some(address.clone());
+            saved.invite = invite.to_string();
+            changed.push((name.clone(), invite.named(name)));
+        }
+        self.store.save(&self.profile)?;
+        for (name, invite) in changed {
+            if let Some(room) = self.rooms.iter_mut().find(|room| room.name == name) {
+                room.server = Some(index);
+                room.registered = false;
+            }
+            self.emit(Event::InviteChanged { room: name, invite });
+        }
+        self.refresh_rendezvous();
+        Ok(())
+    }
+
     fn handle_command(&mut self, command: Command) {
         let result = match command {
             Command::Say { room, text } => {
@@ -316,6 +365,7 @@ impl Worker {
             Command::Join { invite, name } => self.join(&invite, name),
             Command::SetActive { rooms } => self.set_active(&rooms),
             Command::Leave { room } => self.leave(&room),
+            Command::ChangeServer { rooms, server } => self.change_server(&rooms, server),
         };
         if let Err(error) = result {
             self.warn(format!("{error:#}"));
@@ -580,9 +630,11 @@ impl Worker {
     /// For each room: connects to its server if needed; otherwise renews our registration and
     /// asks who is there.
     fn refresh_rendezvous(&mut self) {
-        for server in &mut self.servers {
+        for (index, server) in self.servers.iter_mut().enumerate() {
             let connected = server.id.is_some_and(|id| self.swarm.is_connected(&id));
-            if connected || server.dialing.is_some() {
+            // A server no room uses any more (`Command::ChangeServer`) is left alone.
+            let used = self.rooms.iter().any(|room| room.server == Some(index));
+            if connected || server.dialing.is_some() || !used {
                 continue;
             }
             let dial = match server.id {
@@ -719,6 +771,7 @@ impl Worker {
                     if server.dialing == Some(connection_id) {
                         server.dialing = None;
                         server.id = Some(peer_id);
+                        server.reported_unreachable = false;
                     }
                 }
                 // An address we dialed successfully is worth remembering.
@@ -758,14 +811,12 @@ impl Worker {
                 connection_id,
                 error,
             } => {
-                if let Some(server) = self
+                if let Some(index) = self
                     .servers
-                    .iter_mut()
-                    .find(|server| server.dialing == Some(connection_id))
+                    .iter()
+                    .position(|server| server.dialing == Some(connection_id))
                 {
-                    server.dialing = None;
-                    let warning = format!("cannot reach the server at {}", server.address);
-                    self.warn(warning);
+                    self.server_unreachable(index);
                     return;
                 }
                 // Remembered friends are often just offline: not worth a line every 15 s.
