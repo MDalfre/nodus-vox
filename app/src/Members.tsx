@@ -36,7 +36,7 @@ export function Link({ kind }: { kind?: LinkKind }) {
     case "relayed":
       return (
         <span className="link relayed">
-          <Relayed title="Through the server's relay: text only, no voice or video" />
+          <Relayed title="Through the meeting point's relay: text only, no voice or video" />
         </span>
       );
     case "none":

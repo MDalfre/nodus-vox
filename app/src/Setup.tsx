@@ -122,9 +122,9 @@ export function Setup({ saved, error, onStart }: Props) {
               </button>
             </p>
             <details>
-              <summary>Did the server address change?</summary>
+              <summary>Did the meeting point's address change?</summary>
               <label>
-                New server IP
+                New meeting point IP
                 <input value={room.newServer} onChange={(e) => room.setNewServer(e.target.value)} />
               </label>
             </details>

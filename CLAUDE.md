@@ -216,5 +216,6 @@ Default port is 4001; change it with the `PORT` environment variable.
 The app shows itself as **NodusV** (logo in `app/src/logo.svg`, icons made with `tauri icon`).
 
 `app/` (Tauri + React) is the adapter friends use. It is its own Cargo project (no workspace). Changing `Command` or `Event` here
-means updating it too (`src-tauri/src/events.rs`). The server field takes just an IP
+means updating it too (`src-tauri/src/events.rs`). The window calls the server a **meeting point**
+and offers a list (built-in `Global SP #1`, the user's own, None, "+ Add…"); each is just an IP
 (`core::parse_server`): the PeerId is learned on the first connection.

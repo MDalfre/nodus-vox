@@ -49,22 +49,26 @@ type Props = {
 };
 
 const SERVER: Record<ServerStatus, { label: string; tone: string; detail: string }> = {
-  online: { label: "Online", tone: "good", detail: "Connected to the server" },
+  online: { label: "Online", tone: "good", detail: "Connected to the meeting point" },
   relay: {
     label: "Online",
     tone: "good",
-    detail: "Connected to the server; friends can also reach you through its relay",
+    detail: "Connected to the meeting point; friends can also reach you through its relay",
   },
-  connecting: { label: "Connecting…", tone: "wait", detail: "Trying to reach the server" },
+  connecting: {
+    label: "Connecting…",
+    tone: "wait",
+    detail: "Trying to reach the meeting point",
+  },
   none: {
     label: "LAN only",
     tone: "wait",
-    detail: "No server: only friends on your network or at saved addresses",
+    detail: "No meeting point: only friends on your network or at saved addresses",
   },
   offline: {
-    label: "No server",
+    label: "Offline",
     tone: "bad",
-    detail: "Lost the server. Friends already connected stay; new ones may not find you",
+    detail: "Lost the meeting point. Friends already connected stay; new ones may not find you",
   },
 };
 
@@ -82,7 +86,9 @@ function ServerBadge({
   compact?: boolean;
 }) {
   const { label, tone } = SERVER[status];
-  const detail = name ? SERVER[status].detail.split("the server").join(name) : SERVER[status].detail;
+  const detail = name
+    ? SERVER[status].detail.split("the meeting point").join(name)
+    : SERVER[status].detail;
   return (
     <p
       className={`server ${tone}`}

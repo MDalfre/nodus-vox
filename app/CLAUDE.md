@@ -26,6 +26,9 @@ This is only an adapter over the `nodus_vox::core` library: networking and rooms
   never addresses. Shown as a `v6`/`v4` tag next to each name and in Settings > Your connection.
 - `src/share.ts`: screen sharing (WebRTC); `src/Video.tsx` shows a friend's screen.
 - `src/Setup.tsx` (first screen), `src/Chat.tsx`, `src/RoomForm.tsx`.
+- Users read "meeting point" for the server (nodus-vox-server); code keeps `server`.
+  `src/meetingPoints.ts`: the built-in ones (`BUILT_IN`, name + fixed IPv4: update it when the server
+  moves) and the user's own, added with "+ Add…" on the Create tab and kept in `localStorage`.
 
 Check with `npm run build` and, in `src-tauri`, `cargo clippy --all-targets -- -D warnings`.
 
