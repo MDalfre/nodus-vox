@@ -49,9 +49,10 @@ pub enum UiEvent {
     Log {
         text: String,
     },
-    /// Sent when it changes.
+    /// Sent when either changes. `name` is what the server calls itself (`--name`), if it has one.
     ServerStatus {
         status: ServerStatus,
+        name: Option<String>,
     },
     /// How we reach a friend now; sent when it changes. `id` is the same as in `FriendJoined`.
     PeerLink {
@@ -92,7 +93,10 @@ pub struct Translator {
     connected_servers: HashSet<String>,
     relay_ready: bool,
     was_online: bool,
-    status: Option<ServerStatus>,
+    /// Server names by PeerId (as text), for the servers that have one.
+    names: HashMap<String, String>,
+    /// What the window was last told.
+    status: Option<(ServerStatus, Option<String>)>,
     links: HashMap<String, LinkKind>,
 }
 
@@ -167,6 +171,10 @@ impl Translator {
                 out.extend(self.link(peer.to_string(), LinkKind::Direct));
             }
             Event::RelayReady => self.relay_ready = true,
+            Event::ServerName { peer, name, .. } => {
+                self.server_peers.insert(peer.to_string());
+                self.names.insert(peer.to_string(), name.clone());
+            }
             _ => {}
         }
         out.push(convert(event));
@@ -199,11 +207,25 @@ impl Translator {
         } else {
             ServerStatus::Connecting
         };
-        if self.status == Some(status) {
+        let name = self.server_name();
+        let shown = Some((status, name.clone()));
+        if self.status == shown {
             return None;
         }
-        self.status = Some(status);
-        Some(UiEvent::ServerStatus { status })
+        self.status = shown;
+        Some(UiEvent::ServerStatus { status, name })
+    }
+
+    /// The name of a server we are connected to; if none is, of one we knew (to say which was lost).
+    /// With several, the smallest PeerId wins, so the name does not jump around.
+    fn server_name(&self) -> Option<String> {
+        let connected = self.connected_servers.iter().filter_map(|peer| {
+            self.names.get(peer).map(|name| (peer, name))
+        });
+        connected
+            .min()
+            .or_else(|| self.names.iter().min())
+            .map(|(_, name)| name.clone())
     }
 }
 
@@ -267,6 +289,9 @@ fn convert(event: Event) -> UiEvent {
         Event::Registered { room } => log(format!("Registered on the server: {room}")),
         Event::PublicAddress { address } => log(format!("The server sees you as {address}")),
         Event::RelayReady => log("Reachable through the server's relay".to_string()),
+        Event::ServerName { address, name, .. } => {
+            log(format!("The server at {address} is called \"{name}\""))
+        }
         Event::HolePunch { peer, error: None } => {
             log(format!("Hole punch with {} succeeded", short_id(&peer)))
         }
@@ -306,7 +331,8 @@ mod tests {
         assert!(matches!(
             translator.start()[..],
             [UiEvent::ServerStatus {
-                status: ServerStatus::None
+                status: ServerStatus::None,
+                ..
             }]
         ));
     }
@@ -317,8 +343,34 @@ mod tests {
         assert!(matches!(
             translator.start()[..],
             [UiEvent::ServerStatus {
-                status: ServerStatus::Connecting
+                status: ServerStatus::Connecting,
+                ..
             }]
         ));
+    }
+
+    #[test]
+    fn a_connected_server_shows_its_name() {
+        let address = "/ip4/1.2.3.4/udp/4001/quic-v1";
+        let peer = "12D3KooWDo5ZXe7LyPRkJGKDRVTN7uBzQ8kW3ytpu4iwfQ2pHYrS";
+        let mut translator = Translator::new(Some(address.into()));
+        translator.start();
+        translator.translate(Event::Connected {
+            peer: peer.parse().unwrap(),
+            relayed: false,
+            address: format!("{address}/p2p/{peer}").parse().unwrap(),
+        });
+        let out = translator.translate(Event::ServerName {
+            peer: peer.parse().unwrap(),
+            address: address.parse().unwrap(),
+            name: "Global SP #1".into(),
+        });
+        assert!(out.iter().any(|event| matches!(
+            event,
+            UiEvent::ServerStatus {
+                status: ServerStatus::Online,
+                name: Some(name),
+            } if name == "Global SP #1"
+        )));
     }
 }

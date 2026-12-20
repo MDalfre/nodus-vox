@@ -11,7 +11,7 @@ export type NodeEvent =
   | { type: "notSent"; room: string; reason: string }
   | { type: "signal"; room: string; id: string; name: string; data: string }
   | { type: "log"; text: string }
-  | { type: "serverStatus"; status: ServerStatus }
+  | { type: "serverStatus"; status: ServerStatus; name: string | null }
   | { type: "peerLink"; id: string; kind: LinkKind };
 
 /** "none": no room has a server. "relay": online, and reachable through its relay too. */
@@ -49,6 +49,8 @@ export type State = {
   current: string;
   log: string[];
   server: ServerStatus;
+  /** What the server calls itself (its `--name`), e.g. "Global SP #1"; null if it has none. */
+  serverName: string | null;
   /** By PeerId, for everyone we have had a connection with. */
   links: Record<string, LinkKind>;
   /** What each friend told us about their connection, by PeerId. */
@@ -68,6 +70,7 @@ export const initialState: State = {
   current: "",
   log: [],
   server: "connecting",
+  serverName: null,
   links: {},
   nets: {},
 };
@@ -171,7 +174,7 @@ export function reducer(state: State, action: Action): State {
     case "log":
       return { ...state, log: [...state.log, action.text].slice(-200) };
     case "serverStatus":
-      return { ...state, server: action.status };
+      return { ...state, server: action.status, serverName: action.name };
     case "peerLink":
       return { ...state, links: { ...state.links, [action.id]: action.kind } };
     case "peerNet":

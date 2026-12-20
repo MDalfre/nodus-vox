@@ -21,6 +21,24 @@ const PROTOCOL_VERSION: &str = "/nodusvox/0.1.0";
 pub const REGISTRATION_TTL: u64 = 60;
 /// Our own DHT protocol name: we do not join the public IPFS network.
 pub const DHT_PROTOCOL: StreamProtocol = StreamProtocol::new("/nodusvox/kad/1.0.0");
+
+/// Goes before the server's name in the agent version its identify sends (nodus-vox-server).
+const SERVER_NAME_MARKER: &str = "; name=";
+/// The server refuses longer names; a server that is not ours could send anything.
+const MAX_SERVER_NAME_CHARS: usize = 32;
+
+/// The name a server was started with, read from `nodus-vox-server/0.1.0; name=Global SP #1`.
+/// `None` for servers without one: the app then shows their IP.
+pub fn server_name(agent_version: &str) -> Option<String> {
+    let (_, name) = agent_version.split_once(SERVER_NAME_MARKER)?;
+    let name: String = name
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_SERVER_NAME_CHARS)
+        .collect();
+    (!name.is_empty()).then_some(name)
+}
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 type BuildError = Box<dyn std::error::Error + Send + Sync>;
@@ -119,4 +137,29 @@ fn message_id(message: &gossipsub::Message) -> gossipsub::MessageId {
     let mut hasher = DefaultHasher::new();
     message.data.hash(&mut hasher);
     gossipsub::MessageId::from(hasher.finish().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::server_name;
+
+    #[test]
+    fn reads_the_server_name() {
+        let agent = "nodus-vox-server/0.1.0; name=Global SP #1";
+        assert_eq!(server_name(agent).as_deref(), Some("Global SP #1"));
+    }
+
+    #[test]
+    fn no_name_from_older_or_odd_servers() {
+        assert_eq!(server_name("nodus-vox-server/0.1.0"), None);
+        assert_eq!(server_name("nodus-vox-server/0.1.0; name=  "), None);
+    }
+
+    #[test]
+    fn cleans_what_a_foreign_server_sends() {
+        let agent = format!("x; name=bad\nname{}", "a".repeat(40));
+        let name = server_name(&agent).unwrap();
+        assert!(!name.contains('\n'));
+        assert_eq!(name.chars().count(), 32);
+    }
 }

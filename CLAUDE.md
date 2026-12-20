@@ -157,6 +157,9 @@ No ports/traits: the two enums are the contract. `core/mod.rs` lists all an adap
   Messages sent to a room we are not in are not received.
 - Nicknames are self-declared and travel inside each encrypted message; shown as `nick (short id)`.
 - One identity per profile: two instances on the same PC need different `--profile` and `--port`.
+- A server started with `--name` sends it in identify's agent version
+  (`nodus-vox-server/0.1.0; name=Global SP #1`); `network::server_name` reads it (cleaned, up to 32
+  characters) and the core emits `Event::ServerName`. Servers without a name are shown by IP.
 - Rendezvous registrations last 60 s and are renewed every 15 s. A client that just closed may
   still be listed for up to 60 s.
 - Server relay limits: 1 h and 1 MiB per circuit (the libp2p default is 2 min / 128 KiB). Small on

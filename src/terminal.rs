@@ -230,6 +230,9 @@ impl Screen {
             Event::Registered { room } => println!("Registered on the server: {room}"),
             Event::PublicAddress { address } => println!("The server sees you as {address}"),
             Event::RelayReady => println!("Reachable through the server's relay"),
+            Event::ServerName { address, name, .. } => {
+                println!("The server at {address} is called \"{name}\"")
+            }
             Event::HolePunch { peer, error: None } => {
                 println!("Hole punch with {} succeeded", short_id(&peer));
             }

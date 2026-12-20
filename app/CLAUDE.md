@@ -8,7 +8,9 @@ This is only an adapter over the `nodus_vox::core` library: networking and rooms
 - `src-tauri/src/lib.rs`: `#[tauri::command]` functions, each one turned into a core `Command`.
 - `src-tauri/src/events.rs`: core `Event` → JSON emitted to the window as `node-event`. A small
   `Translator` also derives `serverStatus` and `peerLink` (direct / relayed / none) from the
-  network events; servers are recognised by the addresses in the invites, so the core is unchanged.
+  network events; servers are recognised by the addresses in the invites. `serverStatus` also
+  carries the server's `name` (core `Event::ServerName`), shown next to the status in the sidebar.
+- `src/version.tsx`: the app version ("NodusV 0.3.0") at the bottom of the first screen and Settings.
 - `src/state.ts`: screen state, built only from those events (plus our own sent messages). Every
   action carries `at` (stamped in `App.tsx`), so the reducer stays pure.
 - `src/Lines.tsx`: chat lines (grouping, merged join/leave notices, links via the opener plugin);

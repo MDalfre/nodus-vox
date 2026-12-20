@@ -68,9 +68,21 @@ const SERVER: Record<ServerStatus, { label: string; tone: string; detail: string
   },
 };
 
-/** A dot and a word for how we reach the server; only the dot when `compact`. */
-function ServerBadge({ status, compact }: { status: ServerStatus; compact?: boolean }) {
-  const { label, tone, detail } = SERVER[status];
+/**
+ * A dot and a word for how we reach the server, plus its name when it has one (`--name` on the
+ * server, e.g. "Global SP #1"); only the dot when `compact`.
+ */
+function ServerBadge({
+  status,
+  name,
+  compact,
+}: {
+  status: ServerStatus;
+  name: string | null;
+  compact?: boolean;
+}) {
+  const { label, tone } = SERVER[status];
+  const detail = name ? SERVER[status].detail.split("the server").join(name) : SERVER[status].detail;
   return (
     <p
       className={`server ${tone}`}
@@ -80,6 +92,7 @@ function ServerBadge({ status, compact }: { status: ServerStatus; compact?: bool
     >
       <span className="dot" />
       {!compact && label}
+      {!compact && name && <span className="server-name">{name}</span>}
     </p>
   );
 }
@@ -211,7 +224,7 @@ export function Chat(props: Props) {
           >
             <SidebarToggle open={false} />
           </button>
-          <ServerBadge status={state.server} compact />
+          <ServerBadge status={state.server} name={state.serverName} compact />
           <nav className="channels" aria-label="Channels">
             {state.rooms.map((r) => {
               const live = share.screens.some((screen) => screen.room === r.name);
@@ -282,7 +295,7 @@ export function Chat(props: Props) {
               <SidebarToggle open />
             </button>
           </div>
-          <ServerBadge status={state.server} />
+          <ServerBadge status={state.server} name={state.serverName} />
           <nav className="channels" aria-labelledby="channels-title">
             <h2 id="channels-title">Channels</h2>
             {state.rooms.map((r) => (

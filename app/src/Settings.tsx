@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Close } from "./icons";
 import { Voice, VoiceState } from "./voice";
 import { NetInfo, quality, toPeerNet, verdict } from "./netinfo";
+import { AppVersion } from "./version";
 
 type Props = {
   nick: string;
@@ -128,6 +129,7 @@ export function Settings({
         <summary>Network log</summary>
         <pre>{log.join("\n")}</pre>
       </details>
+      <AppVersion />
     </dialog>
   );
 }

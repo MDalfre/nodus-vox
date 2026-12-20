@@ -152,6 +152,11 @@ em { font: 700 11px/1 "Inter Variable", sans-serif; font-style: normal; letter-s
 .server.good .dot { background: var(--accent); }
 .server.wait .dot { background: #e5b84d; }
 .server.bad .dot { background: var(--danger); }
+/* "Online · Global SP #1": the name gives way first when the sidebar is narrow. */
+.server-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-name::before { content: "· "; }
+/* "NodusV 0.3.0", at the bottom of the first screen and of Settings. */
+.version { margin: 0; text-align: center; font-size: 0.75rem; color: var(--muted); }
 .link { display: inline-flex; color: var(--muted); }
 .member .link .icon { color: inherit; }
 .link.relayed { color: #e5b84d; }

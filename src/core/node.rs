@@ -63,6 +63,8 @@ struct Server {
     dialing: Option<ConnectionId>,
     /// The "listener" that represents our reservation on the server's relay.
     relay_listener: Option<ListenerId>,
+    /// What it calls itself (`--name` on the server), once identify tells us.
+    name: Option<String>,
 }
 
 /// One open connection to a friend.
@@ -270,6 +272,7 @@ impl Worker {
                 address,
                 dialing: None,
                 relay_listener: None,
+                name: None,
             });
             self.servers.len() - 1
         })
@@ -277,6 +280,26 @@ impl Worker {
 
     fn is_server(&self, peer: &PeerId) -> bool {
         self.servers.iter().any(|server| server.id == Some(*peer))
+    }
+
+    /// Identify repeats itself on every connection: only a new name becomes an event.
+    fn learn_server_name(&mut self, peer: PeerId, agent_version: &str) {
+        let Some(name) = network::server_name(agent_version) else {
+            return;
+        };
+        let Some(server) = self.servers.iter_mut().find(|s| s.id == Some(peer)) else {
+            return;
+        };
+        if server.name.as_ref() == Some(&name) {
+            return;
+        }
+        server.name = Some(name.clone());
+        let address = server.address.clone();
+        self.emit(Event::ServerName {
+            peer,
+            address,
+            name,
+        });
     }
 
     fn handle_command(&mut self, command: Command) {
@@ -795,6 +818,7 @@ impl Worker {
                         address: info.observed_addr.clone(),
                     });
                 }
+                self.learn_server_name(peer_id, &info.agent_version);
                 if !self.relay_first && !is_loopback(&info.observed_addr) {
                     self.swarm.add_external_address(info.observed_addr);
                 }

@@ -96,6 +96,13 @@ pub enum Event {
         room: String,
     },
     RelayReady,
+    /// The name a server was started with (`--name`), sent when we first learn it or it changes.
+    /// Servers without one never send this: show their address instead.
+    ServerName {
+        peer: PeerId,
+        address: Multiaddr,
+        name: String,
+    },
     /// How the server sees us: our public address.
     PublicAddress {
         address: Multiaddr,

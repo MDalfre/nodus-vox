@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
 import { RoomChoice, RoomFields, SavedRoom, useRoomChoice } from "./RoomForm";
+import { AppVersion } from "./version";
 
 export type Saved = { nick: string; rooms: SavedRoom[] };
 
@@ -144,6 +145,7 @@ export function Setup({ saved, error, onStart }: Props) {
             )}
           </>
         )}
+        <AppVersion />
       </form>
     </div>
   );
