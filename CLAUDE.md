@@ -84,8 +84,9 @@ people). "Nodus" (knot/node) + "Vox" (voice), in Latin.
 
 ### Beta screen sharing: encode once (`app/src/encodeOnce.ts`)
 
-- Opt-in from the channel's "More" menu ("Share screen (beta)"), after a dialog that says it is a
-  test. A yellow BETA tag marks it for the sharer and the viewers.
+- Opt-in from the arrow beside "Share screen" (a split button: "Share screen" / "Share screen
+  (beta)"). The first time, a dialog says it is a test (`nodusvox.betaShareSeen` in localStorage
+  then skips it). A yellow BETA tag marks it for the sharer and the viewers.
 - WebCodecs in the window: the screen is encoded ONCE (H.264, graphics card when there is one,
   software otherwise; on the RTX 5070 it is NVENC) with 3 temporal layers (L1T3: 0 2 1 2 ...).
   Measured on the developer's PC: hardware H.264 with L1T3 works in WebView2.

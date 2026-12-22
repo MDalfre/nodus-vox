@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   AddPerson,
+  ChevronDown,
   Close,
   Hash,
   Mic,
@@ -137,6 +138,9 @@ function useSpeaking(controls: Voice) {
   return speaking.split(" ");
 }
 
+/** Set once the beta share's explanation was accepted: later it starts straight away. */
+const BETA_SEEN_KEY = "nodusvox.betaShareSeen";
+
 export function Chat(props: Props) {
   const { state, share, voice, voiceControls, onSelect, onSay, onAdd, onLeave } = props;
   const [text, setText] = useState("");
@@ -144,6 +148,9 @@ export function Chat(props: Props) {
   const [leaving, setLeaving] = useState("");
   /** The channel whose beta share is waiting for "Share (beta)" in the explanation. */
   const [betaFor, setBetaFor] = useState("");
+  /** The list under the arrow next to "Share screen": the usual way or the beta. */
+  const [shareMenu, setShareMenu] = useState<MenuPlace>();
+  const closeShareMenu = useCallback(() => setShareMenu(undefined), []);
   const [menu, setMenu] = useState<{ room: string; place: MenuPlace }>();
   const [settings, setSettings] = useState(false);
   const [collapsed, setCollapsed] = useCollapsed();
@@ -190,10 +197,8 @@ export function Chat(props: Props) {
 
   function menuItems(name: string): MenuItem[] {
     const r = state.rooms.find((other) => other.name === name);
-    const canBeta = r && !share.sharing && canSendBeta() && Object.keys(r.online).length > 0;
     return [
       ...(r ? [{ label: "Copy invite", onSelect: () => void copy(r) }] : []),
-      ...(canBeta ? [{ label: "Share screen (beta)", onSelect: () => setBetaFor(name) }] : []),
       { label: "Leave channel", danger: true, onSelect: () => setLeaving(name) },
     ];
   }
@@ -393,15 +398,33 @@ export function Chat(props: Props) {
                   {share.beta && <span className="beta">Beta</span>}
                 </button>
               ) : (
-                <button
-                  className="secondary"
-                  aria-disabled={alone}
-                  title={alone ? "Nobody else is online in this channel" : "Share screen"}
-                  onClick={() => !alone && props.onShare(room.name, Object.keys(room.online))}
-                >
-                  <Screen />
-                  <span className="label">Share screen</span>
-                </button>
+                <span className="split">
+                  <button
+                    className="secondary"
+                    aria-disabled={alone}
+                    title={alone ? "Nobody else is online in this channel" : "Share screen"}
+                    onClick={() => !alone && props.onShare(room.name, Object.keys(room.online))}
+                  >
+                    <Screen />
+                    <span className="label">Share screen</span>
+                  </button>
+                  {canSendBeta() && (
+                    <button
+                      className="secondary arrow"
+                      aria-disabled={alone}
+                      aria-label="More ways to share"
+                      title={alone ? "Nobody else is online in this channel" : "More ways to share"}
+                      aria-haspopup="menu"
+                      onClick={(event) => {
+                        if (alone) return;
+                        const box = event.currentTarget.getBoundingClientRect();
+                        setShareMenu({ x: box.right, y: box.bottom + 4, alignRight: true });
+                      }}
+                    >
+                      <ChevronDown />
+                    </button>
+                  )}
+                </span>
               )}
               <button className="quiet" title="Copy the invite code" onClick={() => copy(room)}>
                 <AddPerson />
@@ -472,6 +495,26 @@ export function Chat(props: Props) {
         )}
       </main>
       {menu && <Menu items={menuItems(menu.room)} place={menu.place} onClose={closeMenu} />}
+      {shareMenu && room && (
+        <Menu
+          place={shareMenu}
+          onClose={closeShareMenu}
+          items={[
+            {
+              label: "Share screen",
+              onSelect: () => props.onShare(room.name, Object.keys(room.online)),
+            },
+            {
+              label: "Share screen (beta)",
+              onSelect: () => {
+                if (localStorage.getItem(BETA_SEEN_KEY)) {
+                  props.onShare(room.name, Object.keys(room.online), true);
+                } else setBetaFor(room.name);
+              },
+            },
+          ]}
+        />
+      )}
       {settings && (
         <Settings
           nick={props.nick}
@@ -491,6 +534,7 @@ export function Chat(props: Props) {
           safe
           onCancel={() => setBetaFor("")}
           onConfirm={() => {
+            localStorage.setItem(BETA_SEEN_KEY, "1");
             const r = state.rooms.find((other) => other.name === betaFor);
             if (r) props.onShare(r.name, Object.keys(r.online), true);
             setBetaFor("");

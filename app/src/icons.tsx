@@ -50,6 +50,12 @@ export const Screen = () => (
   </Icon>
 );
 
+export const ChevronDown = () => (
+  <Icon>
+    <path d="m6 9 6 6 6-6" />
+  </Icon>
+);
+
 export const Hash = () => (
   <Icon>
     <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />
