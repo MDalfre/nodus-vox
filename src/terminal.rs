@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use anyhow::{Context, Result};
 use libp2p::PeerId;
 use nodus_vox::core::{
-    Command, Discovery, Event, Invite, MAX_NICK_CHARS, Node, short_id, valid_nick,
+    Command, Discovery, Event, Invite, MAX_NICK_CHARS, Node, ServerChoice, short_id, valid_nick,
 };
 use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
 
@@ -118,7 +118,10 @@ impl Screen {
             "/create" => match valid_nick(rest) {
                 Some(name) => {
                     self.wanted = Some(name.clone());
-                    return Some(Command::CreateRoom { name });
+                    return Some(Command::CreateRoom {
+                        name,
+                        server: ServerChoice::Same,
+                    });
                 }
                 None => println!("Usage: /create <name>"),
             },

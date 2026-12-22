@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use events::Translator;
 use nodus_vox::core::{
-    self, Command, Config, Invite, MAX_NICK_CHARS, Node, Store, parse_server, valid_nick,
+    self, Command, Config, Invite, MAX_NICK_CHARS, Node, ServerChoice, Store, parse_server, valid_nick,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -152,10 +152,15 @@ fn signal(app: State<'_, App>, room: String, to: String, data: String) -> Result
     send(&app, Command::Signal { room, to, data })
 }
 
+/// `server` is just an IP, or empty for a channel without a meeting point.
 #[tauri::command]
-fn create_room(app: State<'_, App>, name: String) -> Result<(), String> {
+fn create_room(app: State<'_, App>, name: String, server: String) -> Result<(), String> {
     let name = valid_nick(&name).ok_or("Give the channel a name")?;
-    send(&app, Command::CreateRoom { name })
+    let server = match server.trim() {
+        "" => ServerChoice::NoServer,
+        text => ServerChoice::Address(parse_server(text).map_err(text_of)?),
+    };
+    send(&app, Command::CreateRoom { name, server })
 }
 
 #[tauri::command]

@@ -9,6 +9,7 @@ import {
   describeFailure,
   ICE,
   Log,
+  parseSignal,
   ReportError,
   SendSignal,
   trickleLate,
@@ -25,6 +26,27 @@ type Signal =
   | { kind: "v-leave"; session: string }
   /** An address found after the offer or answer went out. */
   | { kind: "v-candidate"; session: string; candidate: RTCIceCandidateInit };
+
+/** `undefined` for signals that are not about voice, or that this version does not understand. */
+function readSignal(data: string): Signal | undefined {
+  const signal = parseSignal(data);
+  if (typeof signal?.session !== "string") return undefined;
+  switch (signal.kind) {
+    case "v-join":
+    case "v-here":
+    case "v-mute":
+      return typeof signal.muted === "boolean" ? (signal as Signal) : undefined;
+    case "v-offer":
+    case "v-answer":
+      return typeof signal.sdp === "string" ? (signal as Signal) : undefined;
+    case "v-candidate":
+      return signal.candidate && typeof signal.candidate === "object"
+        ? (signal as Signal)
+        : undefined;
+    case "v-leave":
+      return signal as Signal;
+  }
+}
 
 /** Someone else in a voice channel. */
 export type VoiceMember = {
@@ -77,7 +99,8 @@ export class Voice {
   private deafened = false;
   /** Whether we were muted before deafening, to go back to it. */
   private mutedBeforeDeafen = false;
-  private joining = false;
+  /** The entry waiting for the microphone to open. Replaced or cleared to cancel it. */
+  private joining?: { room: string };
   private microphone = silent.microphone;
   private volumes: Record<string, number> = JSON.parse(localStorage.getItem(VOLUMES_KEY) ?? "{}");
 
@@ -89,24 +112,29 @@ export class Voice {
   ) {}
 
   async join(room: string, friends: string[]) {
-    if (this.joining || this.mine?.room === room) return;
-    this.joining = true;
+    if ((this.joining ?? this.mine)?.room === room) return;
+    this.leave();
+    const joining = { room };
+    this.joining = joining;
     try {
-      this.leave();
       const mic = await openMicrophone(this.microphone);
+      // Left, or entered another channel, while the microphone was opening.
+      if (this.joining !== joining) return mic.stop();
       mic.setEnabled(!this.muted);
       this.mine = { room, session: crypto.randomUUID(), mic, audience: new Set() };
       if (!mic.filtered) this.report("The noise filter could not start; using the basic one.");
       friends.forEach((id) => this.greet(id, "v-join"));
     } catch (e) {
-      this.report(`Could not use the microphone: ${(e as Error).message}`, e);
+      if (this.joining === joining)
+        this.report(`Could not use the microphone: ${(e as Error).message}`, e);
     } finally {
-      this.joining = false;
+      if (this.joining === joining) this.joining = undefined;
       this.publish();
     }
   }
 
   leave() {
+    this.joining = undefined;
     const mine = this.mine;
     if (!mine) return;
     this.mine = undefined;
@@ -163,12 +191,29 @@ export class Voice {
       // Left the channel, or chose another one, while this one was opening.
       if (this.mine !== mine || this.microphone !== deviceId) return mic.stop();
       mic.setEnabled(!this.muted);
-      const [track] = mic.stream.getAudioTracks();
-      for (const { pc } of this.members.values()) {
-        for (const sender of pc?.getSenders() ?? []) await sender.replaceTrack(track);
-      }
-      mine.mic.stop();
+      // Ours from here on, before any `await`: Mute and Leave must act on the microphone that
+      // friends are about to hear, even if some connection below refuses it.
+      const old = mine.mic;
       mine.mic = mic;
+      const [track] = mic.stream.getAudioTracks();
+      const pcs = [...this.members.values()].flatMap(({ pc }) => pc ?? []);
+      const replaced = await Promise.allSettled(
+        pcs.flatMap((pc) =>
+          pc.getSenders().map((sender) =>
+            sender.replaceTrack(track).catch((e) => {
+              // One that closed meanwhile no longer needs it.
+              if (pc.signalingState !== "closed") throw e;
+            }),
+          ),
+        ),
+      );
+      old.stop();
+      const failure = replaced.find((result) => result.status === "rejected");
+      if (failure)
+        this.report(
+          "A friend may not hear the new microphone: leave the voice channel and enter again.",
+          failure.reason,
+        );
     } catch (e) {
       this.report(`Could not use that microphone: ${(e as Error).message}`, e);
     }
@@ -218,16 +263,16 @@ export class Voice {
   }
 
   roomLeft(room: string) {
-    if (this.mine?.room === room) this.leave();
+    if ((this.joining ?? this.mine)?.room === room) this.leave();
     for (const [id, member] of this.members) {
       if (member.room === room) this.forget(id);
     }
   }
 
   async receive(room: string, from: string, data: string) {
-    const signal = JSON.parse(data) as Signal;
     // Screen sharing uses the same channel.
-    if (!signal.kind.startsWith("v-")) return;
+    const signal = readSignal(data);
+    if (!signal) return;
     if (signal.kind === "v-leave") {
       if (this.members.get(from)?.session === signal.session) this.forget(from);
       return;
@@ -238,6 +283,11 @@ export class Voice {
         await addCandidate(known.pc, signal.candidate).catch(() => {});
       }
       return;
+    }
+    if (signal.kind === "v-mute" || signal.kind === "v-answer") {
+      // These only make sense for a session we know: a late one must not replace the current.
+      const known = this.members.get(from);
+      if (known?.session !== signal.session || known.room !== room) return;
     }
     const member = this.member(from, room, signal.session);
     const mine = this.mine?.room === room ? this.mine : undefined;

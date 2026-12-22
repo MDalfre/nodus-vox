@@ -1,0 +1,64 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import { deferred, fakeStream } from "./fakes";
+import { idle, ScreenShare } from "./share";
+
+const getDisplayMedia = vi.fn();
+vi.stubGlobal("navigator", { mediaDevices: { getDisplayMedia } });
+
+function newShare() {
+  let state = idle;
+  const report = vi.fn();
+  const share = new ScreenShare(async () => {}, (next) => (state = next), report, () => {});
+  return { share, report, state: () => state };
+}
+
+beforeEach(() => void getDisplayMedia.mockReset());
+
+test("leaving the channel while the picker is open cancels the capture", async () => {
+  const { share, state } = newShare();
+  const { media, track } = fakeStream();
+  const picking = deferred<MediaStream>();
+  getDisplayMedia.mockReturnValueOnce(picking.promise);
+
+  const start = share.start("a", []);
+  share.roomLeft("a");
+  picking.resolve(media);
+  await start;
+
+  expect(track.stop).toHaveBeenCalled();
+  expect(state().sharing).toBeUndefined();
+});
+
+test("a second click does not open a second picker", async () => {
+  const { share, state } = newShare();
+  const picking = deferred<MediaStream>();
+  getDisplayMedia.mockReturnValueOnce(picking.promise);
+
+  const start = share.start("a", []);
+  await share.start("a", []);
+  picking.resolve(fakeStream().media);
+  await start;
+
+  expect(getDisplayMedia).toHaveBeenCalledOnce();
+  expect(state().sharing).toBe("a");
+});
+
+test("it can share again after the picker was closed", async () => {
+  const { share, report, state } = newShare();
+  getDisplayMedia
+    .mockRejectedValueOnce(Object.assign(new Error(), { name: "NotAllowedError" }))
+    .mockResolvedValueOnce(fakeStream().media);
+
+  await share.start("a", []);
+  await share.start("a", []);
+
+  expect(report).not.toHaveBeenCalled();
+  expect(state().sharing).toBe("a");
+});
+
+test("signals it does not understand are ignored", async () => {
+  const { share, report } = newShare();
+  for (const data of ["", "null", '{"kind":"live"}', '{"kind":"n-info","v4":true}'])
+    await share.receive("a", "ana", "Ana", data);
+  expect(report).not.toHaveBeenCalled();
+});

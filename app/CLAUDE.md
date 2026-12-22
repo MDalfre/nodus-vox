@@ -32,7 +32,7 @@ This is only an adapter over the `nodus_vox::core` library: networking and rooms
 - `src/MeetingPointBar.tsx`: a bar at the top when a channel's meeting point does not answer (an old
   IP in an invite, usually); "Use it" calls `change_server` and the channel's invite code changes.
 
-Check with `npm run build` and, in `src-tauri`, `cargo clippy --all-targets -- -D warnings`.
+Check with `npm test` (Vitest; `src/fakes.ts` stands in for WebRTC), `npm run build` and, in `src-tauri`, `cargo clippy --all-targets -- -D warnings`.
 
 ## Releases and updates
 

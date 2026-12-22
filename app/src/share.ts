@@ -8,6 +8,7 @@ import {
   describeFailure,
   ICE,
   Log,
+  parseSignal,
   ReportError,
   SendSignal,
   trickleLate,
@@ -23,6 +24,26 @@ type Signal =
   | { kind: "offer" | "answer"; share: string; sdp: string }
   /** An address found after the offer or answer went out. */
   | { kind: "candidate"; share: string; candidate: RTCIceCandidateInit };
+
+/** `undefined` for signals that are not about screens, or that this version does not understand. */
+function readSignal(data: string): Signal | undefined {
+  const signal = parseSignal(data);
+  if (typeof signal?.share !== "string") return undefined;
+  switch (signal.kind) {
+    case "live":
+    case "watch":
+    case "leave":
+    case "stop":
+      return signal as Signal;
+    case "offer":
+    case "answer":
+      return typeof signal.sdp === "string" ? (signal as Signal) : undefined;
+    case "candidate":
+      return signal.candidate && typeof signal.candidate === "object"
+        ? (signal as Signal)
+        : undefined;
+  }
+}
 
 /** A screen someone is sharing with us. */
 export type Screen = {
@@ -70,6 +91,8 @@ function isLive(pc?: RTCPeerConnection) {
 
 export class ScreenShare {
   private outgoing?: Outgoing;
+  /** The share waiting for the system picker. Cleared to cancel it. */
+  private picking?: { room: string };
   private incoming = new Map<string, Incoming>();
 
   constructor(
@@ -81,7 +104,11 @@ export class ScreenShare {
 
   /** Opens the system picker and tells everyone in `friends` that we are live. */
   async start(room: string, friends: string[]) {
+    // One picker at a time: a second click must not start a second capture.
+    if (this.picking) return;
     this.stop();
+    const picking = { room };
+    this.picking = picking;
     let media: MediaStream;
     try {
       media = await navigator.mediaDevices.getDisplayMedia({
@@ -90,11 +117,16 @@ export class ScreenShare {
         audio: { restrictOwnAudio: true } as MediaTrackConstraints,
       });
     } catch (e) {
+      const cancelled = this.picking !== picking;
+      if (!cancelled) this.picking = undefined;
       // Closing the picker is not an error worth showing.
-      if ((e as Error).name !== "NotAllowedError")
+      if (!cancelled && (e as Error).name !== "NotAllowedError")
         this.fail(`Could not capture the screen: ${e}`, e);
       return;
     }
+    // Left the channel while the picker was open.
+    if (this.picking !== picking) return media.getTracks().forEach((track) => track.stop());
+    this.picking = undefined;
     const share = crypto.randomUUID();
     this.outgoing = { room, share, media, audience: new Set(), viewers: new Map() };
     // The system's own "stop sharing" button.
@@ -148,6 +180,7 @@ export class ScreenShare {
   }
 
   roomLeft(room: string) {
+    if (this.picking?.room === room) this.picking = undefined;
     if (this.outgoing?.room === room) this.stop();
     for (const [id, incoming] of this.incoming) {
       if (incoming.room === room) this.forget(id);
@@ -155,8 +188,9 @@ export class ScreenShare {
   }
 
   async receive(room: string, from: string, name: string, data: string) {
+    const signal = readSignal(data);
+    if (!signal) return;
     try {
-      const signal = JSON.parse(data) as Signal;
       const incoming = this.incoming.get(from);
       const current = incoming?.share === signal.share ? incoming : undefined;
       const mine = this.outgoing?.share === signal.share ? this.outgoing : undefined;

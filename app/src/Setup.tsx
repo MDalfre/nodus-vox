@@ -131,7 +131,7 @@ export function Setup({ saved, error, onStart }: Props) {
           </>
         ) : (
           <>
-            <RoomFields form={room} starting />
+            <RoomFields form={room} />
             {error && <p className="error">{error}</p>}
             <button className="primary">
               {room.kind === "create" ? "Create and enter" : "Enter"}

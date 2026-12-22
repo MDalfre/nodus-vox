@@ -19,7 +19,7 @@ use libp2p::{
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::{
-    api::{Command, Discovery, Event, Friend, short_id},
+    api::{Command, Discovery, Event, Friend, ServerChoice, short_id},
     behaviour::{ClientBehaviour, ClientBehaviourEvent},
     invite::Invite,
     message::{Content, MAX_NICK_CHARS, Message, valid_nick},
@@ -130,7 +130,8 @@ pub fn start(config: Config, store: Store, mut profile: Profile) -> Result<Node>
         events: event_sender,
     };
     for saved in worker.profile.rooms.clone() {
-        worker.enter(&saved, false)?;
+        let server = worker.server_for(&saved.invite()?);
+        worker.enter(&saved, server, false)?;
     }
     if let Some(address) = config.friend {
         worker.swarm.dial(address)?;
@@ -175,14 +176,15 @@ impl Worker {
         self.emit(Event::Warning(warning));
     }
 
+    /// The server to use for a saved room: the one in its invite, unless all were overridden.
+    fn server_for(&self, invite: &Invite) -> Option<Multiaddr> {
+        self.server_override.clone().or(invite.server.clone())
+    }
+
     /// Starts taking part in a saved room.
-    fn enter(&mut self, saved: &SavedRoom, new: bool) -> Result<()> {
+    fn enter(&mut self, saved: &SavedRoom, server: Option<Multiaddr>, new: bool) -> Result<()> {
         let invite = saved.invite()?.named(&saved.name);
-        let server = self
-            .server_override
-            .clone()
-            .or(invite.server.clone())
-            .map(|address| self.add_server(address));
+        let server = server.map(|address| self.add_server(address));
         let room = Room::new(saved.name.clone(), &invite, server)?;
         self.rooms.push(room);
         let index = self.rooms.len() - 1;
@@ -361,7 +363,7 @@ impl Worker {
                 self.send(room, Content::Signal { to, data });
                 Ok(())
             }
-            Command::CreateRoom { name } => self.create(name),
+            Command::CreateRoom { name, server } => self.create(name, server),
             Command::Join { invite, name } => self.join(&invite, name),
             Command::SetActive { rooms } => self.set_active(&rooms),
             Command::Leave { room } => self.leave(&room),
@@ -372,15 +374,19 @@ impl Worker {
         }
     }
 
-    fn create(&mut self, name: String) -> Result<()> {
-        let server = self.server_override.clone();
+    fn create(&mut self, name: String, server: ServerChoice) -> Result<()> {
+        let server = match (server, &self.server_override) {
+            (ServerChoice::Same, Some(address)) => ServerChoice::Address(address.clone()),
+            (server, _) => server,
+        };
         let (name, invite) = self.profile.create_room(name, server)?;
         self.store.save(&self.profile)?;
         let saved = SavedRoom {
             name,
             invite: invite.to_string(),
         };
-        self.enter(&saved, true)?;
+        // What was chosen for this room wins over the override.
+        self.enter(&saved, invite.server, true)?;
         self.refresh_rendezvous();
         Ok(())
     }
@@ -399,7 +405,7 @@ impl Worker {
             name,
             invite: invite.to_string(),
         };
-        self.enter(&saved, true)?;
+        self.enter(&saved, self.server_for(invite), true)?;
         self.refresh_rendezvous();
         Ok(())
     }

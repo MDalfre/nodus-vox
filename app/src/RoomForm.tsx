@@ -47,8 +47,6 @@ export function useRoomChoice(initial: RoomChoice["kind"], firstRoom = "") {
 
 type Props = {
   form: ReturnType<typeof useRoomChoice>;
-  /** Only on the first screen: the app is not connected yet. */
-  starting?: boolean;
 };
 
 /** Offers to paste an invite code found on the clipboard. */
@@ -191,7 +189,7 @@ function MeetingPointField({
 }
 
 /** Join with an invite, or create a channel. */
-export function RoomFields({ form, starting }: Props) {
+export function RoomFields({ form }: Props) {
   const clipboard = useClipboardInvite(form.invite);
   const tab = (kind: RoomChoice["kind"], label: string) => (
     <button
@@ -246,7 +244,7 @@ export function RoomFields({ form, starting }: Props) {
               required
             />
           </label>
-          {starting && <MeetingPointField value={form.server} onChange={form.setServer} />}
+          <MeetingPointField value={form.server} onChange={form.setServer} />
         </>
       )}
     </>

@@ -6,6 +6,19 @@ export const ICE: RTCConfiguration = { iceServers: [{ urls: "stun:stun.cloudflar
 /** Sends app data to one member of a room, encrypted with the room key. */
 export type SendSignal = (room: string, to: string, data: string) => Promise<unknown>;
 
+/**
+ * Reads a friend's signal. It may come from another version of the app, so only the basics are
+ * certain: an object with a text `kind`. `undefined` for anything else.
+ */
+export function parseSignal(data: string): ({ kind: string } & Record<string, unknown>) | undefined {
+  try {
+    const signal = JSON.parse(data);
+    return typeof signal?.kind === "string" ? signal : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Waits for the addresses to be collected, so that they all travel in one message. */
 export function candidates(pc: RTCPeerConnection) {
   return new Promise<void>((resolve) => {

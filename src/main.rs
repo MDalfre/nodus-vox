@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use libp2p::Multiaddr;
-use nodus_vox::core::{self, Config, Invite, MAX_NICK_CHARS, Store, valid_nick};
+use nodus_vox::core::{self, Config, Invite, MAX_NICK_CHARS, ServerChoice, Store, valid_nick};
 
 // Command line arguments. `clap` builds the parser and `--help` from these types.
 // (A `//` comment: a `///` one would become the `--help` description.)
@@ -112,7 +112,10 @@ async fn main() -> Result<()> {
     let current = match cli.command {
         None => None,
         Some(Command::Create { name }) => {
-            let (name, invite) = profile.create_room(room_name(&name)?, chat.server)?;
+            let server = chat
+                .server
+                .map_or(ServerChoice::Same, ServerChoice::Address);
+            let (name, invite) = profile.create_room(room_name(&name)?, server)?;
             if invite.server.is_none() {
                 println!("No --server given: this channel only works on the local network.\n");
             }

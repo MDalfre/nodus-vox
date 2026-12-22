@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use libp2p::{Multiaddr, identity::Keypair};
 use serde::{Deserialize, Serialize};
 
-use super::{identity, invite::Invite};
+use super::{api::ServerChoice, identity, invite::Invite};
 
 /// How many friends we remember, most recently seen first.
 const MAX_KNOWN_PEERS: usize = 32;
@@ -88,17 +88,16 @@ impl Profile {
         Ok(name)
     }
 
-    /// A new room with a random key. Without a server, it uses the one of a room we already have.
-    pub fn create_room(
-        &mut self,
-        name: String,
-        server: Option<Multiaddr>,
-    ) -> Result<(String, Invite)> {
-        let server = server.or_else(|| {
-            self.rooms
+    /// A new room with a random key.
+    pub fn create_room(&mut self, name: String, server: ServerChoice) -> Result<(String, Invite)> {
+        let server: Option<Multiaddr> = match server {
+            ServerChoice::Same => self
+                .rooms
                 .iter()
-                .find_map(|room| room.invite().ok()?.server)
-        });
+                .find_map(|room| room.invite().ok()?.server),
+            ServerChoice::NoServer => None,
+            ServerChoice::Address(address) => Some(address),
+        };
         let invite = Invite::generate(server)?;
         let name = self.add_room(Some(name), &invite)?;
         let invite = invite.named(&name);
@@ -208,6 +207,28 @@ mod tests {
         assert!(profile.remember_peer(peer("a")));
         let ids: Vec<&str> = profile.peers.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, ["a", "b"]);
+    }
+
+    #[test]
+    fn a_new_room_uses_the_server_that_was_chosen() {
+        let address = |ip: &str| crate::core::parse_server(ip).unwrap();
+        let mut profile = Profile::default();
+        let mut server_of = |name: &str, choice| {
+            let (_, invite) = profile.create_room(name.into(), choice).unwrap();
+            invite.server
+        };
+        let first = address("203.0.113.7");
+        let other = address("203.0.113.8");
+        assert_eq!(
+            server_of("a", ServerChoice::Address(first.clone())),
+            Some(first.clone())
+        );
+        assert_eq!(server_of("b", ServerChoice::NoServer), None);
+        assert_eq!(
+            server_of("c", ServerChoice::Address(other.clone())),
+            Some(other)
+        );
+        assert_eq!(server_of("d", ServerChoice::Same), Some(first));
     }
 
     #[test]

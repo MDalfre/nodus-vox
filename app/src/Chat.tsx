@@ -168,6 +168,7 @@ export function Chat(props: Props) {
   async function add(event: FormEvent) {
     event.preventDefault();
     if (await onAdd(form.choice)) {
+      form.remember();
       setAdding(false);
       form.setInvite("");
       form.setName("");

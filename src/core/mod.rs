@@ -11,7 +11,7 @@ mod node;
 mod room;
 mod store;
 
-pub use api::{Command, Discovery, Event, Friend, short_id};
+pub use api::{Command, Discovery, Event, Friend, ServerChoice, short_id};
 pub use invite::{Invite, parse_server};
 pub use message::{MAX_NICK_CHARS, valid_nick};
 pub use node::{Config, Node, start};

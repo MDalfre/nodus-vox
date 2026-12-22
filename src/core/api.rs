@@ -19,9 +19,10 @@ pub enum Command {
         to: PeerId,
         data: String,
     },
-    /// Creates a room on the current server, saves it and enters it.
+    /// Creates a room, saves it and enters it.
     CreateRoom {
         name: String,
+        server: ServerChoice,
     },
     Join {
         invite: Invite,
@@ -43,6 +44,16 @@ pub enum Command {
         rooms: Vec<String>,
         server: Multiaddr,
     },
+}
+
+/// The server of a new room.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerChoice {
+    /// Nothing was said: the one of a room we already have, if any.
+    Same,
+    /// On purpose without one: only the local network and saved friends.
+    NoServer,
+    Address(Multiaddr),
 }
 
 /// Core → adapter. Rooms are identified by their local name.

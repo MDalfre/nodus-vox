@@ -183,7 +183,7 @@ export default function App() {
       case "join":
         return call("join_room", { invite: choice.invite, name: choice.name });
       case "create":
-        return call("create_room", { name: choice.name });
+        return call("create_room", { name: choice.name, server: choice.server });
       case "saved":
         return true;
     }
@@ -202,7 +202,8 @@ export default function App() {
   }
 
   async function start(nick: string, choice: RoomChoice) {
-    const server = choice.kind === "join" ? "" : choice.server;
+    // Replaces the meeting point of every channel; the one of a new channel goes only with it.
+    const server = choice.kind === "saved" ? choice.server : "";
     if (choice.kind === "join" && !(await call("check_invite", { invite: choice.invite }))) return;
     if (!(await call("start", { nick, server }))) return;
     setNick(nick);
