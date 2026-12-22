@@ -13,13 +13,10 @@ people). "Nodus" (knot/node) + "Vox" (voice), in Latin.
   messages.
 - **Conversations with the developer are in Portuguese.**
 
-## How the developer wants to learn
+## Working rules
 
-The developer is a Kotlin/Java dev learning Rust through this project. Always:
-
-- Explain the code with Kotlin/Java parallels when it helps.
-- Move in small steps that can be understood and tested. After each step, say how to test it.
-- Run `cargo build` and `cargo clippy` at each step and fix the warnings.
+- Run `cargo build` and `cargo clippy` after each change and fix the warnings.
+- Say how to test what changed.
 - Make a git commit at each finished milestone, with a descriptive message.
 
 ## Architecture decisions
