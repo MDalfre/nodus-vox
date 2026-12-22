@@ -80,6 +80,26 @@ people). "Nodus" (knot/node) + "Vox" (voice), in Latin.
   IPv6 and an easy or hard NAT (an `n-info` signal, no addresses): the `v6`/`v4` tag by each name.
 - A public STUN server (Cloudflare) tells each side its public address; it sees IPs, nothing else.
   No TURN: if a direct connection is impossible, there is no video.
+- The usual share above stays the default and is not to be changed for now: it works for the group.
+
+### Beta screen sharing: encode once (`app/src/encodeOnce.ts`)
+
+- Opt-in from the channel's "More" menu ("Share screen (beta)"), after a dialog that says it is a
+  test. A yellow BETA tag marks it for the sharer and the viewers.
+- WebCodecs in the window: the screen is encoded ONCE (H.264, graphics card when there is one,
+  software otherwise; on the RTX 5070 it is NVENC) with 3 temporal layers (L1T3: 0 2 1 2 ...).
+  Measured on the developer's PC: hardware H.264 with L1T3 works in WebView2.
+- The same frames go to every beta viewer over a WebRTC data channel (unordered, 300 ms lifetime),
+  split into 16 KiB pieces with a 24-byte header (seq, the frame it refers to, layer, key flag).
+- Per viewer, the sharer leaves upper layers out as that friend's channel backs up: everyone gets the
+  same picture, a slower friend fewer frames per second. Never sends a frame the friend could not
+  decode. A viewer decodes in order, always skipping to the newest frame it can show, and asks for a
+  key frame (`{"kind":"key"}` on the channel) when it lost a layer 0 frame. Key frames every 4 s.
+- `live`/`watch` signals carry `beta`. A viewer asks for the beta way only if it can decode it;
+  older apps and windows without WebCodecs get the usual WebRTC video from the same capture.
+- The encoder starts with the first beta viewer and stops with the last.
+- Not yet: the screen's sound, forwarding by friends (the tree), any bitrate change (3 Mbps target).
+  In a star the sharer still uploads one copy per viewer: what it saves is encoding work.
 
 ### Screen sharing (target design)
 
@@ -92,8 +112,9 @@ people). "Nodus" (knot/node) + "Vox" (voice), in Latin.
 - Aggregate keyframe requests (PLI/FIR) at forwarders, keep a "backup parent" for fast reconnection
   when a forwarder drops, and send the screen audio through the same tree with RTP timestamps to keep
   it in sync.
-- For media, evaluate str0m (sans-IO WebRTC, control of every RTP packet) versus RTP/Opus directly
-  over libp2p QUIC streams.
+- Media path chosen for now: WebCodecs + data channels in the window (the beta above), so that the
+  browser's hardware encoder is used and nothing moves to Rust. str0m or RTP over libp2p QUIC stay
+  options if the window proves too limited.
 
 ### Interface
 
@@ -126,6 +147,9 @@ people). "Nodus" (knot/node) + "Vox" (voice), in Latin.
       PC, **pending a test between real people** (echo, quality, networks). cpal + opus in Rust only
       if the browser audio proves insufficient
 - [ ] 6. Screen sharing: capture + single encode (NVENC) + forwarding tree + simulcast
+  - [ ] 6b. Beta "encode once" share, star only (no tree, no sound): works between windows on one PC
+        (one encoder feeding two viewers, plus a viewer without WebCodecs falling back to the usual
+        video), **pending a test between real people**. Next: forwarding by friends, screen sound
 - [ ] 7. Tauri interface: polish, installer and clickable `nodusvox://` links
 
 ## Code status

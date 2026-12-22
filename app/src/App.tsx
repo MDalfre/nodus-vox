@@ -246,7 +246,7 @@ export default function App() {
         onCheckNet={() => void checkNet()}
         onWatch={(id) => screens.watch(id)}
         onStopWatching={(id) => screens.stopWatching(id)}
-        onShare={(room, friends) => screens.start(room, friends)}
+        onShare={(room, friends, beta) => screens.start(room, friends, beta)}
         onStopSharing={() => screens.stop()}
         onSelect={(room) => dispatch({ type: "select", room })}
         onSay={async (room, text) => {

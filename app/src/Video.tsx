@@ -21,7 +21,14 @@ export function Video({ screen, onStop }: Props) {
         onDoubleClick={() => void video.current?.requestFullscreen()}
       />
       <figcaption>
-        {screen.name}'s screen
+        <span>
+          {screen.name}'s screen
+          {screen.beta && (
+            <span className="beta" title="Beta screen sharing, still being tested. No sound yet.">
+              Beta · no sound
+            </span>
+          )}
+        </span>
         <button className="small" onClick={onStop}>
           Stop watching
         </button>

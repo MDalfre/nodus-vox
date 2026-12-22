@@ -25,6 +25,9 @@ This is only an adapter over the `nodus_vox::core` library: networking and rooms
   server on ports 3478 and 53) and sends friends an `n-info` signal with yes/no and the NAT kind,
   never addresses. Shown as a `v6`/`v4` tag next to each name and in Settings > Your connection.
 - `src/share.ts`: screen sharing (WebRTC); `src/Video.tsx` shows a friend's screen.
+- `src/encodeOnce.ts`: the beta share (see "Beta screen sharing" in `../CLAUDE.md`): `FrameEncoder`
+  (one per share), `ViewerFeed` (per viewer, picks layers), `FrameDecoder` + `Reassembler` (viewer).
+  `share.ts` uses it when the sharer chose the beta and the viewer's `watch` says `beta`.
 - `src/Setup.tsx` (first screen), `src/Chat.tsx`, `src/RoomForm.tsx`.
 - Users read "meeting point" for the server (nodus-vox-server); code keeps `server`.
   `src/meetingPoints.ts`: the built-in ones (`BUILT_IN`, name + fixed IPv4: update it when the server

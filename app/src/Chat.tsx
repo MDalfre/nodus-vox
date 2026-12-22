@@ -17,6 +17,7 @@ import { Confirm, Menu, MenuItem, MenuPlace } from "./menu";
 import { useToast } from "./toasts";
 import { Members, Person, short } from "./Members";
 import { RoomChoice, RoomFields, useRoomChoice } from "./RoomForm";
+import { canSendBeta } from "./encodeOnce";
 import { ShareState } from "./share";
 import { Room, ServerStatus, State } from "./state";
 import { Video } from "./Video";
@@ -38,7 +39,8 @@ type Props = {
   net?: NetInfo;
   checkingNet: boolean;
   onCheckNet: () => void;
-  onShare: (room: string, friends: string[]) => void;
+  /** `beta`: the test way, encoded once for everyone (`encodeOnce.ts`). */
+  onShare: (room: string, friends: string[], beta?: boolean) => void;
   onStopSharing: () => void;
   onWatch: (id: string) => void;
   onStopWatching: (id: string) => void;
@@ -140,6 +142,8 @@ export function Chat(props: Props) {
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const [leaving, setLeaving] = useState("");
+  /** The channel whose beta share is waiting for "Share (beta)" in the explanation. */
+  const [betaFor, setBetaFor] = useState("");
   const [menu, setMenu] = useState<{ room: string; place: MenuPlace }>();
   const [settings, setSettings] = useState(false);
   const [collapsed, setCollapsed] = useCollapsed();
@@ -186,8 +190,10 @@ export function Chat(props: Props) {
 
   function menuItems(name: string): MenuItem[] {
     const r = state.rooms.find((other) => other.name === name);
+    const canBeta = r && !share.sharing && canSendBeta() && Object.keys(r.online).length > 0;
     return [
       ...(r ? [{ label: "Copy invite", onSelect: () => void copy(r) }] : []),
+      ...(canBeta ? [{ label: "Share screen (beta)", onSelect: () => setBetaFor(name) }] : []),
       { label: "Leave channel", danger: true, onSelect: () => setLeaving(name) },
     ];
   }
@@ -384,6 +390,7 @@ export function Chat(props: Props) {
                 <button className="stop" title="Stop sharing" onClick={props.onStopSharing}>
                   <Stop />
                   <span className="label">Stop sharing ({share.viewers} watching)</span>
+                  {share.beta && <span className="beta">Beta</span>}
                 </button>
               ) : (
                 <button
@@ -421,6 +428,7 @@ export function Chat(props: Props) {
                 <span>
                   <b title={screen.name}>{short(screen.name)}</b> is sharing their screen
                   {screen.room !== room.name && ` in ${screen.room}`}
+                  {screen.beta && <span className="beta">Beta</span>}
                 </span>
                 {screen.status === "offered" ? (
                   <button className="primary" onClick={() => props.onWatch(screen.id)}>
@@ -475,6 +483,25 @@ export function Chat(props: Props) {
           onCheckNet={props.onCheckNet}
           onClose={() => setSettings(false)}
         />
+      )}
+      {betaFor && (
+        <Confirm
+          title="Share screen (beta)"
+          confirm="Share (beta)"
+          safe
+          onCancel={() => setBetaFor("")}
+          onConfirm={() => {
+            const r = state.rooms.find((other) => other.name === betaFor);
+            if (r) props.onShare(r.name, Object.keys(r.online), true);
+            setBetaFor("");
+          }}
+        >
+          A new way of sharing that is still being tested. Your screen is encoded once and the same
+          video goes to every friend, so more friends watching costs your computer less. A friend
+          with a slow connection gets fewer frames per second instead of a blurrier picture. The
+          screen's sound is not sent yet. Friends on an older NodusV see you the usual way. If
+          something looks wrong, stop and use Share screen as usual.
+        </Confirm>
       )}
       {leaving && (
         <Confirm

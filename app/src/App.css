@@ -61,6 +61,8 @@ button[aria-disabled="true"]:hover { background: none; border-color: color-mix(i
 /* At least 32 px to click. */
 .icon-button { padding: 6px; min-width: 32px; min-height: 32px; }
 button.small { padding: 2px 8px; font-size: 12px; }
+/* Marks the beta screen sharing, in the warning colour: still being tested. */
+.beta { display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 4px; background: #e5b84d; color: #1f1700; font: 700 11px/1.4 "Inter Variable", sans-serif; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: middle; }
 button.active { border-color: var(--accent); }
 .icon { width: 1.1em; height: 1.1em; flex: none; }
 label { display: grid; gap: 4px; color: var(--muted); }

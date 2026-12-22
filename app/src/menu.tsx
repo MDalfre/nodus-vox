@@ -65,12 +65,14 @@ type ConfirmProps = {
   title: string;
   children: ReactNode;
   confirm: string;
+  /** The confirm button is a plain "go ahead" rather than a red "this removes something". */
+  safe?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 };
 
 /** A modal question. The browser's own <dialog> keeps the focus inside and closes on Escape. */
-export function Confirm({ title, children, confirm, onConfirm, onCancel }: ConfirmProps) {
+export function Confirm({ title, children, confirm, safe, onConfirm, onCancel }: ConfirmProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current?.showModal(), []);
   return (
@@ -81,7 +83,7 @@ export function Confirm({ title, children, confirm, onConfirm, onCancel }: Confi
         <button onClick={onCancel} autoFocus>
           Cancel
         </button>
-        <button className="stop" onClick={onConfirm}>
+        <button className={safe ? "primary" : "stop"} onClick={onConfirm}>
           {confirm}
         </button>
       </div>
