@@ -34,9 +34,15 @@ Without `--no-bundle` it also builds an installer.
   (720p30), one upload per viewer.
   Tick "share audio" in the system picker to send the sound too. Double click a video for full
   screen. The connection is direct; finding each side's public address uses Cloudflare's STUN server.
+- The arrow beside **Share screen** offers **Share screen (beta)**: the screen is encoded once
+  (WebCodecs, H.264 with 3 temporal layers) and the same frames go to every viewer over a data
+  channel, with the sound as a usual WebRTC track. A yellow BETA tag marks it. Friends on an older
+  version see the usual video. See `src/encodeOnce.ts`.
 - It uses the same profile as the terminal client (`%APPDATA%\nodusvox`). `NODUSVOX_HOME` picks
   another folder and `PORT` another port, to run two instances on one PC.
-- "Server IP" (asked when creating a channel, and carried inside the invite) accepts `1.2.3.4`, `1.2.3.4:4001` or a full multiaddr. If the address changes,
-  type the new one under "Did the server address change?" on the first screen: it replaces the
-  server of every channel.
+- The **meeting point** (the server, picked when creating a channel and carried inside the invite)
+  is one of the built-in ones (`Global SP #1`), one the user added ("+ Add…", an IPv4 address,
+  port 4001), or None (only friends on the same network or at saved addresses). If a meeting point
+  stops answering, a bar offers to move those channels to another one (their invite codes change).
+  "Did the meeting point's address change?" on the first screen replaces it for every channel.
 - Messages are not saved yet: closing the app clears the history.

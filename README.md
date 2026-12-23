@@ -35,11 +35,11 @@ No accounts. No company in the middle listening. Just you and your friends.
 
 |     |     |
 | --- | --- |
-| 🔗 **Peer to peer** | Your voice, screen and messages go straight to your friends. They never pass through a company's server. |
-| 🔒 **Private by default** | Each channel has its own secret key. Only people with the invite can read it, and the helper server only ever sees scrambled data. |
+| 🔗 **Peer to peer** | Your voice and screen go straight to your friends and never pass through a server. Messages do too whenever a direct connection works. |
+| 🔒 **Private by default** | Each channel has its own secret key. Only people with the invite can read it, and the meeting point only ever sees scrambled data. |
 | 🪪 **No accounts** | No e-mail, no phone number, no sign-up. Your identity is a key that lives on your computer. |
 | 🎙️ **Voice that sounds good** | Opus audio with echo cancellation and RNNoise noise suppression, so the keyboard stays out of the call. |
-| 🖥️ **Share your screen** | 720p at 30 fps. Friends choose to watch; nothing is uploaded until someone clicks **Watch**. |
+| 🖥️ **Share your screen** | 720p at 30 fps, with its sound if you want. Friends choose to watch; nothing is uploaded until someone clicks **Watch**. A **beta** mode encodes the screen once for everyone watching. |
 | 🔄 **Updates itself** | New versions show up inside the app: one click to update. |
 
 Made for groups of up to about **10 friends**: a game night, a study group, the family.
@@ -51,7 +51,7 @@ Made for groups of up to about **10 friends**: a game night, a study group, the 
    > Windows may say the app is from an *unknown publisher*: the installer is not code-signed yet.
    > Click **More info**, then **Run anyway**.
 
-2. **Pick a nickname** and **create a channel**.
+2. **Pick a nickname** and **create a channel**. Keep the suggested **meeting point** (`Global SP #1`), add your own, or pick **None** if everyone is on the same network.
 3. Click **Invite** to copy the channel's code (it starts with `nv3`) and send it to your friends however you like.
 4. Your friends choose **Join with an invite** and paste the code. That's it: next time, everyone just clicks **Enter**.
 
@@ -69,8 +69,9 @@ Made for groups of up to about **10 friends**: a game night, a study group, the 
 ## How it works
 
 Most voice apps send everything through their own servers. NodusV connects friends **directly**.
-A small helper server only introduces them to each other, like a friend who gives you someone's
-phone number and then leaves the conversation.
+A small helper server, called a **meeting point** in the app, only introduces them to each other,
+like a friend who gives you someone's phone number and then leaves the conversation. Each channel
+picks its meeting point when it is created, and the invite code carries it to your friends.
 
 ```mermaid
 flowchart LR
@@ -80,7 +81,7 @@ flowchart LR
         C(("Carol"))
         D(("You"))
     end
-    S[["Helper server<br/>introductions only"]]
+    S[["Meeting point<br/>introductions only"]]
 
     A <==>|voice, screen, chat| B
     A <==> C
@@ -109,7 +110,7 @@ flowchart TD
     lan -- yes --> direct["Direct connection"]
     lan -- no --> known{"Seen them before?"}
     known -- yes --> retry["Try their last address"] --> direct
-    known -- no --> server["Ask the helper server<br/>who is in the channel"]
+    known -- no --> server["Ask the meeting point<br/>who is in the channel"]
     retry -. fails .-> server
     server --> punch{"Hole punching:<br/>both routers open a door<br/>at the same moment"}
     punch -- works --> direct
@@ -134,14 +135,15 @@ Next to each friend, the app shows how you are connected: **directly**, or **thr
 | Networking | [rust-libp2p](https://github.com/libp2p/rust-libp2p) over QUIC: mDNS on the local network, a private Kademlia DHT, rendezvous, identify, circuit relay v2 and DCUtR hole punching |
 | Channels | A random 32-byte key; its hash is the meeting point. Messages are encrypted with XChaCha20-Poly1305 |
 | Voice and screen | WebRTC inside the window (Opus at 48 kbps, H.264 up to 4 Mbps), handshake carried over the encrypted channel |
+| Beta screen sharing | WebCodecs: one H.264 encode (on the graphics card when there is one) with 3 temporal layers, sent over WebRTC data channels; a friend on a slow connection gets fewer frames per second, not a blurrier picture |
 | Window | [Tauri 2](https://tauri.app) with React and TypeScript |
-| Helper server | [nodus-vox-server](https://github.com/MDalfre/nodus-vox-server): rendezvous, identify and a deliberately tiny relay (1 MiB per circuit) |
+| Meeting point | [nodus-vox-server](https://github.com/MDalfre/nodus-vox-server): rendezvous, identify and a deliberately tiny relay (1 MiB per circuit) |
 
 </details>
 
 ## Privacy
 
-|  | Your friends | Helper server | Anyone else |
+|  | Your friends | Meeting point | Anyone else |
 | --- | :---: | :---: | :---: |
 | Messages | ✅ | 🔒 encrypted | ❌ |
 | Voice and screen | ✅ | ❌ never passes through it | ❌ |
@@ -151,19 +153,23 @@ Next to each friend, the app shows how you are connected: **directly**, or **thr
 
 - The **invite code is the key** to the channel: share it only with the people you want in.
 - Your identity, nickname and channels live in `%APPDATA%\nodusvox` on your computer.
+- You decide which meeting point a channel uses: the built-in one, one you run yourself
+  ([nodus-vox-server](https://github.com/MDalfre/nodus-vox-server)), or none at all.
 - A public STUN server (Cloudflare) tells your computer its public address so friends can reach
   it. It sees your IP, nothing else.
 
 ## Roadmap
 
 - [x] Encrypted P2P text chat with invite codes and saved channels
-- [x] Helper server, relay and hole punching to connect across the internet
+- [x] Meeting point, relay and hole punching to connect across the internet
 - [x] Reconnecting to friends without any server (saved addresses and a private DHT)
 - [x] Desktop app
 - [x] Screen sharing for 2-3 friends *(being tested across real networks)*
 - [x] Voice channels *(being tested across real networks)*
 - [x] In-app updates
-- [ ] Bigger groups: encode the screen once and let friends pass it along (a sharing tree)
+- [x] Choose a channel's meeting point, or none
+- [x] Beta screen sharing that encodes the screen once for every friend, with its sound *(being tested)*
+- [ ] Bigger groups: let friends pass the shared screen along (a sharing tree)
 - [ ] Route voice through a third friend when two cannot connect directly
 - [ ] Message history that survives a restart
 - [ ] Signed installer and clickable `nodusvox://` invite links
