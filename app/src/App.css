@@ -87,6 +87,7 @@ form { display: grid; gap: 12px; }
 .setup-page { position: relative; overflow: hidden auto; display: grid; }
 /* The big mark behind the form: centred on it, then nudged to the right. At 150vh the top nodes
    (which start 18% down the drawing) almost touch the top of the window. */
+.setup-backdrop { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .setup-mark { position: absolute; top: 50%; left: 50%; width: 150vh; transform: translate(calc(-50% + 280px), -50%); pointer-events: none; }
 .setup { position: relative; width: 100%; max-width: 380px; margin: 0 auto; align-content: center; padding: 24px; }
 .setup .brand { font-size: 2.6rem; }

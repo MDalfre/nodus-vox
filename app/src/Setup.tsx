@@ -89,7 +89,10 @@ export function Setup({ saved, error, onStart }: Props) {
 
   return (
     <div className="setup-page">
-      <BackgroundMark />
+      {/* Clipped to the window: the mark is taller than it, and would add a scrollbar. */}
+      <div className="setup-backdrop">
+        <BackgroundMark />
+      </div>
       <form className="setup" onSubmit={submit}>
         <h1 className="brand">NodusV</h1>
         <label>
