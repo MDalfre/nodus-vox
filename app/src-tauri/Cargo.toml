@@ -1,6 +1,6 @@
 [package]
 name = "nodus-vox-app"
-version = "0.4.2"
+version = "0.4.3"
 description = "NodusVox desktop app"
 edition = "2024"
 license = "MIT"
