@@ -23,7 +23,7 @@ No accounts. No company in the middle listening. Just you and your friends.
 
 <br />
 
-<img src="docs/images/chat.png" alt="NodusV: a channel with friends online, one of them sharing their screen" width="860" />
+<img src="docs/images/chat.png" alt="NodusV: a channel with friends online and in voice, a picture in the chat and one of them sharing their screen" width="860" />
 
 </div>
 
