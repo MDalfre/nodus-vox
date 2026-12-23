@@ -542,8 +542,8 @@ export function Chat(props: Props) {
         >
           A new way of sharing that is still being tested. Your screen is encoded once and the same
           video goes to every friend, so more friends watching costs your computer less. A friend
-          with a slow connection gets fewer frames per second instead of a blurrier picture. The
-          screen's sound is not sent yet. Friends on an older NodusV see you the usual way. If
+          with a slow connection gets fewer frames per second instead of a blurrier picture. Friends
+          on an older NodusV see you the usual way. If
           something looks wrong, stop and use Share screen as usual.
         </Confirm>
       )}

@@ -99,7 +99,10 @@ people). "Nodus" (knot/node) + "Vox" (voice), in Latin.
 - `live`/`watch` signals carry `beta`. A viewer asks for the beta way only if it can decode it;
   older apps and windows without WebCodecs get the usual WebRTC video from the same capture.
 - The encoder starts with the first beta viewer and stops with the last.
-- Not yet: the screen's sound, forwarding by friends (the tree), any bitrate change (3 Mbps target).
+- The screen's sound goes as a usual WebRTC audio track on the same connection (Opus per viewer is
+  cheap). Nothing aligns it with the video, which takes our own path: expected to be within ~100 ms,
+  to be checked between real people.
+- Not yet: forwarding by friends (the tree), any bitrate change (3 Mbps target).
   In a star the sharer still uploads one copy per viewer: what it saves is encoding work.
 
 ### Screen sharing (target design)
@@ -148,9 +151,9 @@ people). "Nodus" (knot/node) + "Vox" (voice), in Latin.
       PC, **pending a test between real people** (echo, quality, networks). cpal + opus in Rust only
       if the browser audio proves insufficient
 - [ ] 6. Screen sharing: capture + single encode (NVENC) + forwarding tree + simulcast
-  - [ ] 6b. Beta "encode once" share, star only (no tree, no sound): works between windows on one PC
+  - [ ] 6b. Beta "encode once" share, star only (no tree; sound as a WebRTC track): works between windows on one PC
         (one encoder feeding two viewers, plus a viewer without WebCodecs falling back to the usual
-        video), **pending a test between real people**. Next: forwarding by friends, screen sound
+        video), **pending a test between real people**. Next: forwarding by friends
 - [ ] 7. Tauri interface: polish, installer and clickable `nodusvox://` links
 
 ## Code status

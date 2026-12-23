@@ -2,7 +2,8 @@
 // goes straight from the sharer to each viewer, never through the NodusVox server.
 //
 // A share is either the usual one (WebRTC encodes the screen once per viewer) or the beta one
-// (`encodeOnce.ts`: encoded once, the same frames sent to everyone over a data channel). A viewer
+// (`encodeOnce.ts`: encoded once, the same frames sent to everyone over a data channel; the screen's
+// sound still goes as a usual WebRTC audio track, which costs little per viewer). A viewer
 // gets the beta way only if they ask for it in `watch`; older apps, and windows that cannot decode
 // it, get the usual video from the same capture.
 
@@ -99,6 +100,9 @@ type Incoming = {
   pc?: RTCPeerConnection;
   media?: MediaStream;
   decoder?: FrameDecoder;
+  /** Beta only: the decoded screen and its sound, joined into `media` once the screen shows. */
+  video?: MediaStreamTrack;
+  audio?: MediaStreamTrack;
 };
 
 /** A WebRTC connection that is up or coming up. */
@@ -266,8 +270,11 @@ export class ScreenShare {
     const pc = new RTCPeerConnection(ICE);
     watchAttempts(pc);
     out.viewers.set(id, pc);
-    if (out.beta && beta) this.feed(out, id, pc);
-    else
+    if (out.beta && beta) {
+      this.feed(out, id, pc);
+      for (const track of out.media.getAudioTracks())
+        pc.addTransceiver(track, { direction: "sendonly", streams: [out.media] });
+    } else
       for (const track of out.media.getTracks()) {
         if (track.kind === "video") track.contentHint = "motion";
         const transceiver = pc.addTransceiver(track, { direction: "sendonly", streams: [out.media] });
@@ -334,6 +341,10 @@ export class ScreenShare {
     watchAttempts(pc);
     incoming.pc = pc;
     pc.ontrack = (event) => {
+      if (incoming.beta) {
+        incoming.audio = event.track;
+        return this.join(incoming);
+      }
       incoming.media = event.streams[0];
       this.publish();
     };
@@ -344,8 +355,8 @@ export class ScreenShare {
         channel,
         (media) => {
           if (incoming.pc !== pc) return;
-          incoming.media = media;
-          this.publish();
+          incoming.video = media.getVideoTracks()[0];
+          this.join(incoming);
         },
         (e) => this.fail(`Beta screen from ${incoming.name} stopped: ${e}`, e),
       );
@@ -374,6 +385,16 @@ export class ScreenShare {
     );
   }
 
+  /**
+   * Beta viewer: shows the screen, with its sound if that arrived. A new stream each time, so that
+   * the video element picks up a sound that came after the picture.
+   */
+  private join(incoming: Incoming) {
+    if (!incoming.video) return;
+    incoming.media = new MediaStream([incoming.video, ...(incoming.audio ? [incoming.audio] : [])]);
+    this.publish();
+  }
+
   private signal(room: string, to: string, signal: Signal) {
     void this.send(room, to, JSON.stringify(signal));
   }
@@ -399,6 +420,7 @@ export class ScreenShare {
     incoming.pc?.close();
     incoming.decoder?.close();
     incoming.pc = incoming.media = incoming.decoder = undefined;
+    incoming.video = incoming.audio = undefined;
     incoming.wanted = false;
   }
 

@@ -24,8 +24,8 @@ export function Video({ screen, onStop }: Props) {
         <span>
           {screen.name}'s screen
           {screen.beta && (
-            <span className="beta" title="Beta screen sharing, still being tested. No sound yet.">
-              Beta · no sound
+            <span className="beta" title="Beta screen sharing, still being tested.">
+              Beta
             </span>
           )}
         </span>
