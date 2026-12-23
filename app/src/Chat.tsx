@@ -177,6 +177,18 @@ export function Chat(props: Props) {
     bottom.current?.scrollIntoView();
   }, [room?.name, room?.lines.length]);
 
+  /** Whether the chat was at its newest line before something above it (a LIVE card, a screen)
+      took room: it then stays there instead of hiding the newest lines. */
+  const pinned = useRef(true);
+  const watchLines = useCallback((lines: HTMLDivElement | null) => {
+    if (!lines) return;
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) lines.scrollTop = lines.scrollHeight;
+    });
+    observer.observe(lines);
+    return () => observer.disconnect();
+  }, []);
+
   function send(event: FormEvent) {
     event.preventDefault();
     if (room && text.trim()) {
@@ -526,7 +538,14 @@ export function Chat(props: Props) {
                 ))}
               </div>
             )}
-            <div className="lines">
+            <div
+              className="lines"
+              ref={watchLines}
+              onScroll={(event) => {
+                const lines = event.currentTarget;
+                pinned.current = lines.scrollHeight - lines.scrollTop - lines.clientHeight < 40;
+              }}
+            >
               <Lines lines={room.lines} nick={props.nick} />
               <div ref={bottom} />
             </div>
