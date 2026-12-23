@@ -123,6 +123,11 @@ export class ScreenShare {
     private log: Log,
   ) {}
 
+  /** The screen we are capturing, while we share. */
+  capture(): MediaStreamTrack | undefined {
+    return this.outgoing?.media.getVideoTracks()[0];
+  }
+
   /** Opens the system picker and tells everyone in `friends` that we are live. */
   async start(room: string, friends: string[], beta = false) {
     // One picker at a time: a second click must not start a second capture.

@@ -9,6 +9,7 @@ import { idle, ScreenShare } from "./share";
 import { Action, initialState, NodeEvent, reducer } from "./state";
 import { errorToast } from "./errors";
 import { prepareImage } from "./image";
+import { startPreviews } from "./preview";
 import { ToastContext, Toasts, useToastList } from "./toasts";
 import { UpdateBar } from "./Updater";
 import { MeetingPointBar } from "./MeetingPointBar";
@@ -164,6 +165,18 @@ export default function App() {
     if (online) void invoke("set_active", { rooms: activeKey ? activeKey.split("\n") : [] });
   }, [online, activeKey]);
 
+  // While we share, friends in the channel get a small picture of the screen for their live card.
+  useEffect(() => {
+    const room = share.sharing;
+    const track = room && screens.capture();
+    if (!track) return;
+    // A preview that does not arrive is not worth a toast: the next one comes soon.
+    return startPreviews(
+      track,
+      (image) => void invoke("send_preview", { room, image }).catch(() => {}),
+    );
+  }, [share.sharing, screens]);
+
   /**
    * Calls Rust and shows the error, if any: next to the form on the first screen, as a toast once
    * we are in.
@@ -257,9 +270,14 @@ export default function App() {
         onSendImage={async (room, file) => {
           try {
             const { url, base64 } = await prepareImage(file);
-            if (await call("send_image", { room, image: base64 })) dispatch({ type: "sentImage", room, url });
+            if (await call("send_image", { room, image: base64 }))
+              dispatch({ type: "sentImage", room, url });
           } catch (e) {
-            push({ tone: "error", source: "Chat", text: e instanceof Error ? e.message : String(e) });
+            push({
+              tone: "error",
+              source: "Chat",
+              text: e instanceof Error ? e.message : String(e),
+            });
           }
         }}
         onAdd={add}

@@ -43,6 +43,12 @@ pub enum UiEvent {
         name: String,
         url: String,
     },
+    /// A small picture of the screen a friend shares, as a `data:` URL, for the "live" card.
+    ScreenPreview {
+        room: String,
+        id: String,
+        url: String,
+    },
     NotSent {
         room: String,
         reason: String,
@@ -294,6 +300,16 @@ fn convert(event: Event) -> UiEvent {
             room,
             id: from.id.to_string(),
             name: from.to_string(),
+            url: format!("data:{mime};base64,{}", BASE64_STANDARD.encode(bytes)),
+        },
+        Event::ScreenPreview {
+            room,
+            from,
+            mime,
+            bytes,
+        } => UiEvent::ScreenPreview {
+            room,
+            id: from.id.to_string(),
             url: format!("data:{mime};base64,{}", BASE64_STANDARD.encode(bytes)),
         },
         Event::NotSent { room, reason } => UiEvent::NotSent { room, reason },

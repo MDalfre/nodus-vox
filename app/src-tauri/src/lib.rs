@@ -155,6 +155,13 @@ fn send_image(app: State<'_, App>, room: String, image: String) -> Result<(), St
     send(&app, Command::SendImage { room, bytes })
 }
 
+/// A small picture of the screen we share, in base64, for friends' "live" cards.
+#[tauri::command]
+fn send_preview(app: State<'_, App>, room: String, image: String) -> Result<(), String> {
+    let bytes = BASE64_STANDARD.decode(image).map_err(text_of)?;
+    send(&app, Command::SendPreview { room, bytes })
+}
+
 #[tauri::command]
 fn signal(app: State<'_, App>, room: String, to: String, data: String) -> Result<(), String> {
     let to = to.parse().map_err(text_of)?;
@@ -215,6 +222,7 @@ pub fn run() {
             start,
             say,
             send_image,
+            send_preview,
             signal,
             create_room,
             join_room,

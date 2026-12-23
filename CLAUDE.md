@@ -70,6 +70,10 @@ people). "Nodus" (knot/node) + "Vox" (voice), in Latin.
 - The core only carries the handshake: `Command::Signal` / `Event::Signal`, encrypted with the room
   key and addressed to one member. Video goes directly between the two, never through the server.
 - Opt-in: the sharer announces `live`, and only friends who click Watch get a connection.
+- While sharing, a small picture of the screen (640×360 WebP, every 20 s, first after 1 s) goes to
+  everyone in the channel for their "LIVE" card (`app/src/preview.ts`): `Command::SendPreview`,
+  the same direct path as chat images (`core/image.rs`, message kind 4, 256 KiB at most, no
+  `NotSent`). So friends see what is shared before clicking Watch; the video itself still waits.
 - One connection per viewer (the sharer encodes and uploads once **per viewer**), 720p30, up to
   4 Mbps each. Fine for 2-3 viewers. The tree below is still the plan for larger groups.
 - The offer/answer carries the addresses found within 3 s; any found later follow as `candidate`
@@ -169,7 +173,7 @@ No ports/traits: the two enums are the contract. `core/mod.rs` lists all an adap
 - `core/invite.rs`: invite code (key + server) and room topic (`nodusvox/room/<sha256 of the key>`).
 - `core/message.rs`: messages (hello, text, signal or image, with the sender's nickname),
   XChaCha20-Poly1305.
-- `core/image.rs`: chat images over their own request-response protocol (`/nodusvox/image/1`),
+- `core/image.rs`: chat images and screen previews over their own request-response protocol (`/nodusvox/image/1`),
   sent straight to each friend in the room, never on gossipsub (64 KiB per message) nor through the
   server's relay (1 MiB per circuit): a friend reached only through the relay, or while both kinds of
   connection exist after a hole punch, is skipped with `Event::NotSent`. The request carries the

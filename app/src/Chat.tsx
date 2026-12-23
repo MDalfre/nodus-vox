@@ -8,8 +8,10 @@ import {
   More,
   PhoneOff,
   Picture,
+  Play,
   Plus,
   Screen,
+  Send,
   SidebarToggle,
   Stop,
 } from "./icons";
@@ -332,7 +334,18 @@ export function Chat(props: Props) {
           </div>
           <ServerBadge status={state.server} name={state.serverName} />
           <nav className="channels" aria-labelledby="channels-title">
-            <h2 id="channels-title">Channels</h2>
+            <div className="channels-head">
+              <h2 id="channels-title">Channels</h2>
+              <button
+                className="quiet icon-button"
+                aria-label="Add channel"
+                aria-expanded={adding}
+                title="Add channel"
+                onClick={() => setAdding(!adding)}
+              >
+                <Plus />
+              </button>
+            </div>
             {state.rooms.map((r) => (
               <section key={r.name}>
                 <button
@@ -354,7 +367,7 @@ export function Chat(props: Props) {
                 )}
               </section>
             ))}
-            {adding ? (
+            {adding && (
               <form className="card" onSubmit={add} aria-label="Add channel">
                 <div className="card-title">
                   <b>Add channel</b>
@@ -371,11 +384,6 @@ export function Chat(props: Props) {
                 <RoomFields form={form} />
                 <button className="primary">{form.kind === "create" ? "Create" : "Join"}</button>
               </form>
-            ) : (
-              <button className="add-channel" onClick={() => setAdding(true)}>
-                <Plus />
-                Add channel
-              </button>
             )}
           </nav>
           <div className="bottom">
@@ -474,24 +482,39 @@ export function Chat(props: Props) {
                 <More />
               </button>
             </header>
-            {offers.map((screen) => (
-              <div key={screen.id} className="offer">
-                <span>
-                  <b title={screen.name}>{short(screen.name)}</b> is sharing their screen
-                  {screen.room !== room.name && ` in ${screen.room}`}
-                  {screen.beta && <span className="beta">Beta</span>}
-                </span>
-                {screen.status === "offered" ? (
-                  <button className="primary" onClick={() => props.onWatch(screen.id)}>
-                    Watch
-                  </button>
-                ) : (
-                  <button onClick={() => props.onStopWatching(screen.id)}>
-                    Connecting… cancel
-                  </button>
-                )}
-              </div>
-            ))}
+            {offers.map((screen) => {
+              const preview = state.previews[screen.id];
+              return (
+                <section
+                  key={screen.id}
+                  className="live-card"
+                  aria-label={`${screen.name}'s screen`}
+                >
+                  {/* Sent every 20 s by the sharer (`preview.ts`); empty until the first arrives. */}
+                  {preview && <img src={preview} alt="" />}
+                  <div className="live-info">
+                    <p>
+                      <em>LIVE</em>
+                      {screen.beta && <span className="beta">Beta</span>}
+                    </p>
+                    <b title={screen.name}>
+                      {short(screen.name)}'s screen
+                      {screen.room !== room.name && <small> in #{screen.room}</small>}
+                    </b>
+                    {screen.status === "offered" ? (
+                      <button className="primary" onClick={() => props.onWatch(screen.id)}>
+                        <Play />
+                        Watch
+                      </button>
+                    ) : (
+                      <button onClick={() => props.onStopWatching(screen.id)}>
+                        Connecting… cancel
+                      </button>
+                    )}
+                  </div>
+                </section>
+              );
+            })}
             {watching.length > 0 && (
               <div className="stage">
                 {watching.map((screen) => (
@@ -504,7 +527,7 @@ export function Chat(props: Props) {
               </div>
             )}
             <div className="lines">
-              <Lines lines={room.lines} />
+              <Lines lines={room.lines} nick={props.nick} />
               <div ref={bottom} />
             </div>
             <form className="composer" onSubmit={send}>
@@ -540,7 +563,9 @@ export function Chat(props: Props) {
                 maxLength={2000}
                 autoFocus
               />
-              <button className="primary">Send</button>
+              <button className="primary icon-button" aria-label="Send" title="Send">
+                <Send />
+              </button>
             </form>
           </>
         ) : (
@@ -596,8 +621,8 @@ export function Chat(props: Props) {
           A new way of sharing that is still being tested. Your screen is encoded once and the same
           video goes to every friend, so more friends watching costs your computer less. A friend
           with a slow connection gets fewer frames per second instead of a blurrier picture. Friends
-          on an older NodusV see you the usual way. If
-          something looks wrong, stop and use Share screen as usual.
+          on an older NodusV see you the usual way. If something looks wrong, stop and use Share
+          screen as usual.
         </Confirm>
       )}
       {leaving && (

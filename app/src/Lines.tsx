@@ -1,7 +1,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, ReactNode, useEffect, useState } from "react";
 import { personColor } from "./colors";
-import { short } from "./Members";
+import { Avatar, short } from "./Members";
 import { Line, Presence } from "./state";
 
 /** Messages from the same person this close together share one name and time. */
@@ -10,6 +10,21 @@ const GROUP_MS = 5 * 60_000;
 const clock = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const fullTime = (at: number) => new Date(at).toLocaleString();
+
+/** Midnight of the day `at` falls on, to tell days apart. */
+const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+
+/** "Today", "Yesterday", or "Monday, December 21". `now` is passed in to keep it testable. */
+export function dayLabel(at: number, now = Date.now()) {
+  const days = Math.round((dayOf(now) - dayOf(at)) / 86_400_000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return new Date(at).toLocaleDateString([], {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+}
 
 /** "Ana", "Ana and Bruno", "Ana, Bruno and Carolina". */
 function list(items: ReactNode[]) {
@@ -124,54 +139,75 @@ function Picture({ url, from, last, onOpen }: PictureProps) {
   );
 }
 
-export function Lines({ lines }: { lines: Line[] }) {
+/** `nick` is ours, for the avatar of our own messages. */
+export function Lines({ lines, nick }: { lines: Line[]; nick: string }) {
   const [open, setOpen] = useState<string>();
   return (
     <>
       {open && <Viewer url={open} onClose={() => setOpen(undefined)} />}
       {lines.map((line, index) => {
-        if (line.kind === "presence") return <PresenceLine key={index} {...line} />;
-        if (line.kind === "notice")
-          return (
-            <p key={index} className="notice" title={fullTime(line.at)}>
-              {line.text}
-            </p>
-          );
-        const before = lines[index - 1];
-        const continued =
-          before?.kind === "message" && before.id === line.id && line.at - before.at < GROUP_MS;
+        const newDay = index === 0 || dayOf(lines[index - 1].at) !== dayOf(line.at);
         return (
-          <div
-            key={index}
-            className={`message${line.mine ? " mine" : ""}${continued ? " continued" : ""}`}
-            title={fullTime(line.at)}
-          >
-            {!continued && (
-              <div className="who">
-                <b
-                  title={line.from}
-                  style={line.mine ? undefined : { color: personColor(line.id) }}
-                >
-                  {short(line.from)}
-                </b>
-                <time dateTime={new Date(line.at).toISOString()}>{clock(line.at)}</time>
-              </div>
-            )}
-            {line.image !== undefined ? (
-              <Picture
-                url={line.image}
-                from={line.from}
-                last={index === lines.length - 1}
-                onOpen={setOpen}
-              />
-            ) : (
-              <p>
-                <Linked text={line.text} />
+          <Fragment key={index}>
+            {newDay && (
+              <p className="day" role="separator">
+                <span>{dayLabel(line.at)}</span>
               </p>
             )}
-          </div>
+            {lineView(line, index)}
+          </Fragment>
         );
       })}
     </>
   );
+
+  function lineView(line: Line, index: number) {
+    if (line.kind === "presence") return <PresenceLine {...line} />;
+    if (line.kind === "notice")
+      return (
+        <p className="notice" title={fullTime(line.at)}>
+          {line.text}
+        </p>
+      );
+    const before = lines[index - 1];
+    const continued =
+      before?.kind === "message" &&
+      before.id === line.id &&
+      line.at - before.at < GROUP_MS &&
+      dayOf(before.at) === dayOf(line.at);
+    return (
+      <div
+        className={`message${line.mine ? " mine" : ""}${continued ? " continued" : ""}`}
+        title={fullTime(line.at)}
+      >
+        {continued ? (
+          <span />
+        ) : (
+          <Avatar id={line.id} name={line.mine ? nick : line.from} me={line.mine} big />
+        )}
+        <div className="body">
+          {!continued && (
+            <div className="who">
+              <b title={line.from} style={line.mine ? undefined : { color: personColor(line.id) }}>
+                {short(line.from)}
+              </b>
+              <time dateTime={new Date(line.at).toISOString()}>{clock(line.at)}</time>
+            </div>
+          )}
+          {line.image !== undefined ? (
+            <Picture
+              url={line.image}
+              from={line.from}
+              last={index === lines.length - 1}
+              onOpen={setOpen}
+            />
+          ) : (
+            <p>
+              <Linked text={line.text} />
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
 }

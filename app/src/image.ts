@@ -21,7 +21,10 @@ export type Prepared = {
 /** The size of a picture once shrunk to fit `MAX_SIDE`, keeping its shape. */
 export function fit(width: number, height: number) {
   const scale = Math.min(1, MAX_SIDE / Math.max(width, height));
-  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
 }
 
 const isAccepted = (type: string) => ACCEPTED_TYPES.split(",").includes(type);
@@ -47,11 +50,11 @@ export async function prepareImage(file: Blob): Promise<Prepared> {
     }
   }
   if (blob.size > MAX_IMAGE_BYTES) throw new Error("The image is too big (5 MB at most).");
-  const url = await dataUrl(blob);
+  const url = await blobToDataUrl(blob);
   return { url, base64: url.slice(url.indexOf(",") + 1) };
 }
 
-function dataUrl(blob: Blob) {
+export function blobToDataUrl(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);

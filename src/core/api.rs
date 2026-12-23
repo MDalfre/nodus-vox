@@ -19,6 +19,12 @@ pub enum Command {
         room: String,
         bytes: Vec<u8>,
     },
+    /// Sends a small picture of the screen we share (up to 256 KiB) the same way, without any
+    /// `NotSent` when it does not reach someone.
+    SendPreview {
+        room: String,
+        bytes: Vec<u8>,
+    },
     /// Sends app data to one member of a room.
     Signal {
         room: String,
@@ -89,6 +95,13 @@ pub enum Event {
     },
     /// A picture a friend sent. `mime` comes from the bytes themselves (`image_type`).
     Image {
+        room: String,
+        from: Friend,
+        mime: &'static str,
+        bytes: Vec<u8>,
+    },
+    /// A small picture of the screen a friend is sharing (`Command::SendPreview`).
+    ScreenPreview {
         room: String,
         from: Friend,
         mime: &'static str,

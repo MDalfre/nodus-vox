@@ -1,18 +1,22 @@
-/* The "Nó" theme: one accent colour; red only to leave or stop. */
+/* The "Noite" theme: navy, a lavender accent for what you click or choose, green only for what is
+   alive (online, talking, voice connected), red to leave, stop, or mark a live screen. Every
+   pairing below is at least 4.5:1 for text (muted on raised: 5.9:1). */
 :root {
-  --bg: #0f1416;
-  --panel: #171e21;
-  --raised: #212b2f;
-  --line: #2c383d;
-  --text: #e6eeee;
-  --muted: #8a9ea3;
-  --accent: #2dd4bf;
-  --ink: #06201c;
+  --bg: #0d1226;
+  --panel: #131a33;
+  --raised: #1e2648;
+  --line: #2b3459;
+  --text: #e8eaf7;
+  --muted: #9aa3c7;
+  --accent: #a5b4fc;
+  /* Text on --accent: 8.4:1. */
+  --ink: #151a3d;
+  --online: #34d399;
   --danger: #e5484d;
   /* White text on it reaches 5.7:1 (the LIVE badge, "Stop" buttons). */
   --danger-strong: #c4262c;
   /* Borders of fields: 3.7:1 on --bg, as WCAG 1.4.11 asks of controls. Dividers keep --line. */
-  --field-border: #5f7378;
+  --field-border: #5f6a9a;
   color-scheme: dark;
   font: 14px/1.5 "Inter Variable", "Segoe UI", system-ui, sans-serif;
   background: var(--bg);
@@ -124,8 +128,8 @@ aside > .channels { flex: 1; min-height: 0; overflow-y: auto; display: flex; fle
 .channel:hover { background: color-mix(in srgb, var(--raised) 65%, transparent); border-color: transparent; color: var(--text); }
 .channel.active { background: var(--raised); border-color: transparent; color: var(--text); font-weight: 600; box-shadow: inset 3px 0 var(--accent); }
 .channel.active .icon { color: var(--accent); opacity: 1; }
-.add-channel { justify-content: flex-start; background: none; border: 1px dashed var(--line); color: var(--muted); padding: 7px 10px; }
-.add-channel:hover { border-color: var(--accent); color: var(--accent); }
+.channels-head { display: flex; align-items: center; justify-content: space-between; margin-right: -6px; }
+.channels-head button[aria-expanded="true"] { color: var(--accent); }
 .card { padding: 12px; background: var(--raised); border-radius: 8px; }
 .card input, .card select { background: var(--bg); }
 .card-title { display: flex; align-items: center; justify-content: space-between; margin: -4px -6px -4px 0; }
@@ -156,13 +160,15 @@ aside > .channels { flex: 1; min-height: 0; overflow-y: auto; display: flex; fle
 .member .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .member .icon { color: var(--muted); }
 .avatar { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--raised); font-size: 12px; font-weight: 700; }
-.avatar.speaking { box-shadow: 0 0 0 2px var(--accent); }
+.avatar.speaking { box-shadow: 0 0 0 2px var(--online); }
+.avatar.mine { background: var(--accent); color: var(--ink); }
+.avatar.big { width: 36px; height: 36px; font-size: 15px; }
 .volume { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px 35px; }
 .volume button { white-space: nowrap; }
 em { font: 700 11px/1 "Inter Variable", sans-serif; font-style: normal; letter-spacing: 0.04em; background: var(--danger-strong); color: #fff; border-radius: 4px; padding: 3px 5px; }
 .server { display: flex; align-items: center; gap: 7px; margin: -2px 0 6px; font-size: 0.8rem; color: var(--muted); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
-.server.good .dot { background: var(--accent); }
+.server.good .dot { background: var(--online); }
 .server.wait .dot { background: #e5b84d; }
 .server.bad .dot { background: var(--danger); }
 /* "Online · Global SP #1": the name gives way first when the sidebar is narrow. */
@@ -175,14 +181,14 @@ em { font: 700 11px/1 "Inter Variable", sans-serif; font-style: normal; letter-s
 .link.relayed { color: #e5b84d; }
 .link.none { color: #ff8a8e; }
 .net { flex: none; padding: 2px 4px; border: 1px solid currentColor; border-radius: 4px; font: 700 10px/1 "Inter Variable", sans-serif; letter-spacing: 0.03em; cursor: help; }
-.net.good { color: var(--accent); }
+.net.good { color: var(--online); }
 .net.fair { color: var(--muted); }
 .net.poor { color: #e5b84d; }
 .bottom { display: grid; margin: 0 -12px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 45%, var(--panel)); }
 .voicebar { display: grid; gap: 6px; padding: 10px 12px 8px; border-bottom: 1px solid var(--line); }
 .voice-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .voice-status p { margin: 0; min-width: 0; line-height: 1.3; }
-.voice-status b { display: block; color: var(--accent); font-size: 0.85rem; }
+.voice-status b { display: block; color: var(--online); font-size: 0.85rem; }
 .voice-status small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .userbar { display: flex; align-items: center; gap: 2px; padding: 8px 8px 8px 12px; }
 .userbar .avatar { margin-right: 6px; background: var(--accent); color: var(--ink); }
@@ -198,39 +204,53 @@ em { font: 700 11px/1 "Inter Variable", sans-serif; font-style: normal; letter-s
 .connection dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 0.85rem; }
 .connection dt { color: var(--muted); }
 .connection dd { margin: 0; overflow-wrap: anywhere; }
-.connection dd.yes::before { content: "✓ "; color: var(--accent); }
+.connection dd.yes::before { content: "✓ "; color: var(--online); }
 .connection dd.no::before { content: "✗ "; color: #e5b84d; }
 .verdict { margin: 0; padding: 8px 10px; border-left: 3px solid var(--muted); border-radius: 4px; background: var(--bg); font-size: 0.85rem; line-height: 1.4; }
-.verdict.good { border-color: var(--accent); }
+.verdict.good { border-color: var(--online); }
 .verdict.poor { border-color: #e5b84d; }
 .settings pre { max-height: 220px; overflow-y: auto; padding: 8px; background: var(--bg); border-radius: 6px; }
 .level { height: 6px; overflow: hidden; border-radius: 3px; background: var(--raised); }
-.level > div { height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; will-change: transform; }
+.level > div { height: 100%; background: var(--online); transform: scaleX(0); transform-origin: left; will-change: transform; }
 
 /* Room */
 main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px; gap: 10px; }
 header { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 header strong { display: flex; align-items: center; gap: 6px; margin-right: auto; font-size: 1.05rem; }
 header strong .icon { color: var(--accent); }
-.offer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; background: var(--raised); border-radius: 8px; }
+/* A friend's live screen: what it shows now (a preview every 20 s) behind the name and Watch. */
+.live-card { position: relative; flex: none; display: flex; align-items: center; min-height: 128px; padding: 16px 20px; overflow: hidden; border-radius: 12px; background: linear-gradient(120deg, var(--raised), var(--panel)); }
+.live-card > img { position: absolute; top: 0; right: 0; width: 72%; height: 100%; object-fit: cover; -webkit-mask-image: linear-gradient(to right, transparent, #000 45%); mask-image: linear-gradient(to right, transparent, #000 45%); }
+.live-info { position: relative; display: grid; gap: 8px; justify-items: start; }
+.live-info p { margin: 0; display: flex; align-items: center; }
+.live-info b { font-size: 1.1rem; text-shadow: 0 1px 3px rgb(0 0 0 / 0.6); }
+.live-info small { font-weight: 400; color: var(--muted); }
 .stage { flex: 3; min-height: 0; display: flex; gap: 8px; }
 figure { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 figure video { flex: 1; min-height: 0; width: 100%; background: #000; border-radius: 6px; }
 figcaption { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 0.85rem; }
 .lines { flex: 1; overflow-y: auto; overflow-wrap: anywhere; }
 .lines p { margin: 0; white-space: pre-wrap; }
-.message { padding: 1px 0; }
-.message:not(.continued) { margin-top: 10px; }
+.message { display: grid; grid-template-columns: 36px 1fr; column-gap: 12px; padding: 1px 8px; border-radius: 6px; }
+.message:not(.continued) { margin-top: 12px; padding-top: 3px; }
+.message .body { min-width: 0; }
 .message:hover { background: color-mix(in srgb, var(--raised) 40%, transparent); }
 .who { display: flex; align-items: baseline; gap: 8px; }
 .who b { color: var(--accent); }
-.mine .who b { color: var(--muted); }
+.mine .who b { color: var(--accent); }
+/* "Today": a line across with the day in the middle. */
+.day { display: flex; align-items: center; gap: 12px; margin: 16px 8px 4px !important; font-size: 0.8rem; color: var(--muted); }
+.day::before, .day::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .who time { font-size: 0.75rem; color: var(--muted); }
 .lines a { color: var(--accent); text-underline-offset: 2px; }
 .presence, .notice { margin: 8px 0 !important; text-align: center; font-size: 0.8rem; color: var(--muted); }
 .presence span { color: var(--text); }
-.composer { grid-template-columns: auto 1fr auto; }
-.composer input { background: var(--panel); }
+/* One rounded box: image button, the field without its own border, and Send. */
+.composer { display: flex; align-items: center; gap: 4px; padding: 5px; background: var(--panel); border: 1px solid var(--field-border); border-radius: 10px; }
+.composer:focus-within { border-color: var(--accent); }
+.composer input:not([type="file"]) { flex: 1; min-width: 0; padding: 6px 4px; background: none; border: 0; }
+.composer .icon-button { min-width: 36px; min-height: 34px; }
+.composer button.primary { border-radius: 8px; }
 .picture { display: block; margin: 4px 0 2px; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .picture img { display: block; max-width: min(420px, 100%); max-height: 320px; border-radius: 6px; }
 .cleared { font-size: 0.8rem; font-style: italic; color: var(--muted); }

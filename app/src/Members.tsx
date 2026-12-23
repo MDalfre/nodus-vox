@@ -8,6 +8,22 @@ import { VoiceMember } from "./voice";
 /** "Bob (a1b2c3)" → "Bob". The full form stays in the tooltip. */
 export const short = (name: string) => name.replace(/ \([^()]*\)$/, "");
 
+type AvatarProps = { id: string; name: string; me?: boolean; speaking?: boolean; big?: boolean };
+
+/** A circle with someone's first letter, in their colour; ours in the accent colour. */
+export function Avatar({ id, name, me, speaking, big }: AvatarProps) {
+  const classes = ["avatar", me && "mine", speaking && "speaking", big && "big"].filter(Boolean);
+  return (
+    <span
+      className={classes.join(" ")}
+      style={me ? undefined : { background: personColor(id), color: "var(--bg)" }}
+      aria-hidden
+    >
+      {[...short(name)][0]?.toUpperCase()}
+    </span>
+  );
+}
+
 export type Person = {
   id: string;
   name: string;
@@ -81,12 +97,7 @@ export function Members({ people, onVolume }: Props) {
         const adjustable = !me && voice;
         const row = (
           <>
-            <span
-              className={speaking ? "avatar speaking" : "avatar"}
-              style={me ? undefined : { background: personColor(id), color: "var(--bg)" }}
-            >
-              {[...short(name)][0]?.toUpperCase()}
-            </span>
+            <Avatar id={id} name={name} me={me} speaking={speaking} />
             <span className="name">{short(name)}</span>
             {me && <small>(you)</small>}
             {!me && <Link kind={link} />}

@@ -11,6 +11,8 @@ export type NodeEvent =
   /** `url` is a `data:` URL of the picture. */
   | { type: "image"; room: string; id: string; name: string; url: string }
   | { type: "notSent"; room: string; reason: string }
+  /** A small picture of the screen a friend shares, as a `data:` URL. */
+  | { type: "screenPreview"; room: string; id: string; url: string }
   | { type: "signal"; room: string; id: string; name: string; data: string }
   | { type: "log"; text: string }
   | { type: "serverStatus"; status: ServerStatus; name: string | null }
@@ -70,6 +72,8 @@ export type State = {
   links: Record<string, LinkKind>;
   /** What each friend told us about their connection, by PeerId. */
   nets: Record<string, PeerNet>;
+  /** The latest preview of the screen each friend shares, by PeerId. */
+  previews: Record<string, string>;
 };
 
 /** Every action carries the time it happened, so that the reducer itself stays pure. */
@@ -91,6 +95,7 @@ export const initialState: State = {
   unreachable: null,
   links: {},
   nets: {},
+  previews: {},
 };
 
 /** Keeps memory bounded on long sessions. */
@@ -178,6 +183,8 @@ export function reducer(state: State, action: Action): State {
           action.at,
         ),
       );
+    case "screenPreview":
+      return { ...state, previews: { ...state.previews, [action.id]: action.url } };
     case "friendLeft":
       return update(state, action.room, (room) => {
         const { [action.id]: _, ...online } = room.online;
@@ -189,11 +196,23 @@ export function reducer(state: State, action: Action): State {
     }
     case "image": {
       const { id, name: from, url, at } = action;
-      return update(state, action.room, addImage({ kind: "message", id, from, text: "", image: url, at }));
+      return update(
+        state,
+        action.room,
+        addImage({ kind: "message", id, from, text: "", image: url, at }),
+      );
     }
     case "sentImage": {
       const { url, at } = action;
-      const line: Line = { kind: "message", id: "me", from: "You", mine: true, text: "", image: url, at };
+      const line: Line = {
+        kind: "message",
+        id: "me",
+        from: "You",
+        mine: true,
+        text: "",
+        image: url,
+        at,
+      };
       return update(state, action.room, addImage(line));
     }
     case "said": {
@@ -225,8 +244,11 @@ export function reducer(state: State, action: Action): State {
       const left = state.unreachable?.rooms.filter((room) => room !== action.room) ?? [];
       return {
         ...state,
-        rooms: state.rooms.map((r) => (r.name === action.room ? { ...r, invite: action.invite } : r)),
-        unreachable: state.unreachable && left.length > 0 ? { ...state.unreachable, rooms: left } : null,
+        rooms: state.rooms.map((r) =>
+          r.name === action.room ? { ...r, invite: action.invite } : r,
+        ),
+        unreachable:
+          state.unreachable && left.length > 0 ? { ...state.unreachable, rooms: left } : null,
       };
     }
     case "dismissUnreachable":

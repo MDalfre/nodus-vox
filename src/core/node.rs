@@ -21,7 +21,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use super::{
     api::{Command, Discovery, Event, Friend, ServerChoice, short_id},
     behaviour::{ClientBehaviour, ClientBehaviourEvent},
-    image::{self, ImageRequest, MAX_IMAGE_BYTES, image_type},
+    image::{self, ImageRequest, MAX_IMAGE_BYTES, MAX_PREVIEW_BYTES, image_type},
     invite::Invite,
     message::{Content, MAX_NICK_CHARS, Message, valid_nick},
     network,
@@ -364,7 +364,11 @@ impl Worker {
                 Ok(())
             }
             Command::SendImage { room, bytes } => {
-                self.send_image(room, bytes);
+                self.send_image(room, bytes, false);
+                Ok(())
+            }
+            Command::SendPreview { room, bytes } => {
+                self.send_image(room, bytes, true);
                 Ok(())
             }
             Command::Signal { room, to, data } => {
@@ -519,7 +523,7 @@ impl Worker {
                 });
             }
             // Images never come through gossipsub; one that does is ignored.
-            Content::Signal { .. } | Content::Hello | Content::Image(_) => {}
+            Content::Signal { .. } | Content::Hello | Content::Image(_) | Content::Preview(_) => {}
         }
         self.remember(author);
     }
@@ -531,25 +535,43 @@ impl Worker {
         (!direct.is_empty(), !relayed.is_empty())
     }
 
-    /// Sends the image to each friend in the room, one by one, over a direct connection only: the
-    /// server's relay is too small for pictures (and would close the friend's text chat with it).
-    fn send_image(&mut self, room: String, bytes: Vec<u8>) {
-        let not_sent = |reason: &str| Event::NotSent {
-            room: room.clone(),
-            reason: reason.to_string(),
-        };
+    /// Says why a picture did not go, unless it was a screen preview: those come every few seconds
+    /// and are not worth a notice.
+    fn image_not_sent(&self, room: &str, reason: String, preview: bool) {
+        if !preview {
+            self.emit(Event::NotSent {
+                room: room.to_string(),
+                reason,
+            });
+        }
+    }
+
+    /// Sends a chat picture, or a preview of the screen we share (`preview`), to each friend in the
+    /// room, one by one, over a direct connection only: the server's relay is too small for
+    /// pictures (and would close the friend's text chat with it).
+    fn send_image(&mut self, room: String, bytes: Vec<u8>, preview: bool) {
         let Some(index) = self.rooms.iter().position(|r| r.name == room && r.active) else {
-            return self.emit(not_sent("you are not in that channel"));
+            return self.image_not_sent(&room, "you are not in that channel".into(), preview);
         };
         if image_type(&bytes).is_none() {
-            return self.emit(not_sent("only PNG, JPEG, GIF and WebP images can be sent"));
+            let reason = "only PNG, JPEG, GIF and WebP images can be sent".into();
+            return self.image_not_sent(&room, reason, preview);
         }
-        if bytes.len() > MAX_IMAGE_BYTES {
-            return self.emit(not_sent("the image is too big"));
+        let limit = if preview {
+            MAX_PREVIEW_BYTES
+        } else {
+            MAX_IMAGE_BYTES
+        };
+        if bytes.len() > limit {
+            return self.image_not_sent(&room, "the image is too big".into(), preview);
         }
         let message = Message {
             nick: self.nick.clone(),
-            content: Content::Image(bytes),
+            content: if preview {
+                Content::Preview(bytes)
+            } else {
+                Content::Image(bytes)
+            },
         };
         let Some(payload) = self.rooms[index].cipher.seal(&message) else {
             return self.warn("could not encrypt the image".to_string());
@@ -561,7 +583,7 @@ impl Worker {
             })
             .collect();
         if friends.is_empty() {
-            return self.emit(not_sent("nobody in the channel yet"));
+            return self.image_not_sent(&room, "nobody in the channel yet".into(), preview);
         }
         friends.sort_by(|a, b| a.nick.cmp(&b.nick));
         let topic = self.rooms[index].topic.hash().into_string();
@@ -576,7 +598,8 @@ impl Worker {
                 (false, _) => Some("only reachable through the meeting point's relay"),
             };
             if let Some(reason) = reason {
-                self.emit(not_sent(&format!("the image to {}: {reason}", friend.nick)));
+                let reason = format!("the image to {}: {reason}", friend.nick);
+                self.image_not_sent(&room, reason, preview);
                 continue;
             }
             let request = ImageRequest {
@@ -588,7 +611,9 @@ impl Worker {
                 .behaviour_mut()
                 .images
                 .send_request(&friend.id, request);
-            self.images_out.insert(id, (room.clone(), friend));
+            if !preview {
+                self.images_out.insert(id, (room.clone(), friend));
+            }
         }
     }
 
@@ -666,23 +691,33 @@ impl Worker {
         else {
             return false;
         };
-        let Some(Message {
-            nick,
-            content: Content::Image(bytes),
-        }) = room.cipher.open(&request.payload)
-        else {
+        let Some(Message { nick, content }) = room.cipher.open(&request.payload) else {
             return false;
         };
-        let Some(mime) = image_type(&bytes).filter(|_| bytes.len() <= MAX_IMAGE_BYTES) else {
+        let (bytes, limit, preview) = match content {
+            Content::Image(bytes) => (bytes, MAX_IMAGE_BYTES, false),
+            Content::Preview(bytes) => (bytes, MAX_PREVIEW_BYTES, true),
+            _ => return false,
+        };
+        let Some(mime) = image_type(&bytes).filter(|_| bytes.len() <= limit) else {
             return false;
         };
-        let event = Event::Image {
-            room: room.name.clone(),
-            from: Friend { id: peer, nick },
-            mime,
-            bytes,
-        };
-        self.emit(event);
+        let (room, from) = (room.name.clone(), Friend { id: peer, nick });
+        self.emit(if preview {
+            Event::ScreenPreview {
+                room,
+                from,
+                mime,
+                bytes,
+            }
+        } else {
+            Event::Image {
+                room,
+                from,
+                mime,
+                bytes,
+            }
+        });
         true
     }
 

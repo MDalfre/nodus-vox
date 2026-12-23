@@ -9,12 +9,27 @@ test("big pictures shrink to fit, keeping their shape; small ones stay", () => {
 });
 
 test("a channel keeps its latest pictures and clears older ones", () => {
-  let state: State = reducer(initialState, { type: "roomJoined", room: "a", invite: "", new: true, at: 0 });
+  let state: State = reducer(initialState, {
+    type: "roomJoined",
+    room: "a",
+    invite: "",
+    new: true,
+    at: 0,
+  });
   for (let i = 0; i < MAX_IMAGES + 2; i++) {
-    state = reducer(state, { type: "image", room: "a", id: "ana", name: "Ana", url: `data:${i}`, at: i });
+    state = reducer(state, {
+      type: "image",
+      room: "a",
+      id: "ana",
+      name: "Ana",
+      url: `data:${i}`,
+      at: i,
+    });
   }
   state = reducer(state, { type: "sentImage", room: "a", url: "data:mine", at: 99 });
-  const images = state.rooms[0].lines.map((line: Line) => (line.kind === "message" ? line.image : undefined));
+  const images = state.rooms[0].lines.map((line: Line) =>
+    line.kind === "message" ? line.image : undefined,
+  );
   expect(images.filter((image) => image === null)).toHaveLength(3);
   expect(images.slice(0, 3)).toEqual([null, null, null]);
   expect(images[images.length - 1]).toBe("data:mine");

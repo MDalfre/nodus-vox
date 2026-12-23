@@ -18,6 +18,8 @@ pub enum Content {
     },
     /// A picture for the chat. Only sent straight to each friend (`image.rs`), never published.
     Image(Vec<u8>),
+    /// A small picture of the screen we share, for the "live" card. Sent like `Image`.
+    Preview(Vec<u8>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -81,6 +83,7 @@ fn encode(message: &Message) -> Vec<u8> {
             (2, body)
         }
         Content::Image(bytes) => (3, bytes.clone()),
+        Content::Preview(bytes) => (4, bytes.clone()),
     };
     let mut bytes = vec![kind, message.nick.len() as u8];
     bytes.extend_from_slice(message.nick.as_bytes());
@@ -105,6 +108,7 @@ fn decode(bytes: &[u8]) -> Option<Message> {
             }
         }
         3 => Content::Image(text.to_vec()),
+        4 => Content::Preview(text.to_vec()),
         _ => return None,
     };
     Some(Message {

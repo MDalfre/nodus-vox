@@ -39,7 +39,7 @@ No accounts. No company in the middle listening. Just you and your friends.
 | 🔒 **Private by default** | Each channel has its own secret key. Only people with the invite can read it, and the meeting point only ever sees scrambled data. |
 | 🪪 **No accounts** | No e-mail, no phone number, no sign-up. Your identity is a key that lives on your computer. |
 | 🎙️ **Voice that sounds good** | Opus audio with echo cancellation and RNNoise noise suppression, so the keyboard stays out of the call. |
-| 🖥️ **Share your screen** | 720p at 30 fps, with its sound if you want. Friends choose to watch; nothing is uploaded until someone clicks **Watch**. A **beta** mode encodes the screen once for everyone watching. |
+| 🖥️ **Share your screen** | 720p at 30 fps, with its sound if you want. Friends see a small preview of it and choose to watch; the video is only sent once someone clicks **Watch**. A **beta** mode encodes the screen once for everyone watching. |
 | 🖼️ **Share pictures** | Paste, drop or pick an image in the chat. It goes straight to each friend, shrunk and without the photo's location data. |
 | 🔄 **Updates itself** | New versions show up inside the app: one click to update. |
 
@@ -154,6 +154,8 @@ Next to each friend, the app shows how you are connected: **directly**, or **thr
 
 - The **invite code is the key** to the channel: share it only with the people you want in.
 - Your identity, nickname and channels live in `%APPDATA%\nodusvox` on your computer.
+- While you share your screen, everyone in that channel gets a small picture of it every 20
+  seconds, so they can see what it is before clicking **Watch**.
 - You decide which meeting point a channel uses: the built-in one, one you run yourself
   ([nodus-vox-server](https://github.com/MDalfre/nodus-vox-server)), or none at all.
 - A public STUN server (Cloudflare) tells your computer its public address so friends can reach

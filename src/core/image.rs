@@ -17,6 +17,8 @@ pub const PROTOCOL: StreamProtocol = StreamProtocol::new("/nodusvox/image/1");
 
 /// The largest image we send or accept. The window shrinks pictures well below this.
 pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
+/// A preview of a shared screen is a small picture sent every few seconds.
+pub const MAX_PREVIEW_BYTES: usize = 256 * 1024;
 /// Room for the topic, nickname, nonce and tag around the image.
 const MAX_REQUEST_BYTES: u64 = MAX_IMAGE_BYTES as u64 + 64 * 1024;
 

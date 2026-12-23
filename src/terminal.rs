@@ -223,7 +223,7 @@ impl Screen {
                 self.label(&room),
                 bytes.len().div_ceil(1024)
             ),
-            Event::Signal { .. } => {}
+            Event::Signal { .. } | Event::ScreenPreview { .. } => {}
             Event::NotSent { reason, .. } => println!("(message not sent: {reason})"),
             Event::Listening { address } => println!("Listening on {address}"),
             Event::Connected {
