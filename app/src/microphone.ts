@@ -12,7 +12,7 @@ export type Microphone = {
   /** `false` if only the browser's weaker filter could be used. */
   filtered: boolean;
   setEnabled: (enabled: boolean) => void;
-  /** Loudness of what is being sent, from 0 to 1. */
+  /** Loudness of what is being sent: the RMS of the latest samples, from 0 to 1. */
   level: () => number;
   stop: () => void;
 };
@@ -60,7 +60,7 @@ export async function openMicrophone(deviceId: string): Promise<Microphone> {
     level: () => {
       analyser.getFloatTimeDomainData(samples);
       const power = samples.reduce((sum, x) => sum + x * x, 0) / samples.length;
-      return Math.min(1, Math.sqrt(power) * 5);
+      return Math.min(1, Math.sqrt(power));
     },
     stop: () => {
       tracks.forEach((track) => track.stop());

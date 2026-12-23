@@ -1,17 +1,50 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 import { PhoneOff } from "./icons";
 import { Voice, VoiceState } from "./voice";
 
 type Props = { state: VoiceState; controls: Voice };
 
-/** Moves while our microphone picks something up. */
+/** The bar shows -60 dB to 0 dB, the way ears hear loudness: normal speech fills the middle. */
+const FLOOR_DB = -60;
+/** How fast the bar follows a louder sound, and how slowly it falls back, like a mixer's meter. */
+const RISE_MS = 25;
+const FALL_MS = 250;
+
+/** Where on the bar (0 to 1) an RMS level sits. */
+export function barPosition(rms: number) {
+  if (rms <= 0) return 0;
+  const db = 20 * Math.log10(rms);
+  return Math.min(1, Math.max(0, 1 - db / FLOOR_DB));
+}
+
+/** Eases `shown` towards `target` over `elapsed` ms: fast going up, slow coming down. */
+export function easeLevel(shown: number, target: number, elapsed: number) {
+  const time = target > shown ? RISE_MS : FALL_MS;
+  return shown + (target - shown) * (1 - Math.exp(-elapsed / time));
+}
+
+/**
+ * Moves while our microphone picks something up. Redrawn on every frame of the screen by changing
+ * the bar's transform directly, so React does not render 60 times a second.
+ */
 function Level({ controls }: { controls: Voice }) {
-  const [level, setLevel] = useState(0);
+  const fill = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const timer = setInterval(() => setLevel(controls.level()), 100);
-    return () => clearInterval(timer);
+    let shown = 0;
+    let last = performance.now();
+    let frame = requestAnimationFrame(function draw(now) {
+      shown = easeLevel(shown, barPosition(controls.level()), now - last);
+      last = now;
+      if (fill.current) fill.current.style.transform = `scaleX(${shown.toFixed(3)})`;
+      frame = requestAnimationFrame(draw);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [controls]);
-  return <meter title="Your microphone" min={0} max={1} value={level} />;
+  return (
+    <div className="level" role="img" aria-label="Your microphone" title="Your microphone">
+      <div ref={fill} />
+    </div>
+  );
 }
 
 /** Above the user bar while we are in a voice channel. */

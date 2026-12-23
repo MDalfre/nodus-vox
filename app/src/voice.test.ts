@@ -150,3 +150,34 @@ test("signals it does not understand are ignored", async () => {
   expect(state().members).toEqual({});
   expect(report).not.toHaveBeenCalled();
 });
+
+test("a friend talking gets the ring, which stays a moment after they stop", async () => {
+  const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
+  const { voice } = await inCall("ana", "bia");
+  FakeConnection.all[0].audioLevel = 0.3;
+  voice.speaking();
+  await settle();
+  expect(voice.speaking()).toEqual(["ana"]);
+  await settle();
+
+  // Levels are read in the background and used on the next call.
+  FakeConnection.all[0].audioLevel = 0;
+  voice.speaking();
+  await settle();
+  clock.mockReturnValue(1200);
+  expect(voice.speaking()).toEqual(["ana"]);
+  await settle();
+  clock.mockReturnValue(1400);
+  expect(voice.speaking()).toEqual([]);
+  clock.mockRestore();
+});
+
+test("our own ring follows the microphone, and not while muted", async () => {
+  const { voice, mic } = await inCall("ana");
+  mic.level = () => 0.05;
+  expect(voice.speaking()).toEqual(["me"]);
+  vi.spyOn(performance, "now").mockReturnValue(performance.now() + 1000);
+  voice.toggleMute();
+  expect(voice.speaking()).toEqual([]);
+  vi.restoreAllMocks();
+});

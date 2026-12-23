@@ -41,8 +41,13 @@ export class FakeConnection extends EventTarget {
     FakeConnection.all.push(this);
   }
 
+  /** What `getStats` says we receive from the friend. */
+  audioLevel = 0;
+
   addTrack() {}
   getSenders = () => [this.sender];
+  getStats = async () =>
+    new Map([["in", { type: "inbound-rtp", kind: "audio", audioLevel: this.audioLevel }]]);
   createOffer = async () => ({});
   createAnswer = async () => ({});
   setLocalDescription = async () => {};

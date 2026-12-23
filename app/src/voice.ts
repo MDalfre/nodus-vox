@@ -79,8 +79,12 @@ export const silent: VoiceState = {
   microphone: localStorage.getItem(MICROPHONE_KEY) ?? "",
 };
 
-/** Above this audio level, someone counts as speaking. */
+/** Above this audio level (what WebRTC reports for a friend), someone counts as speaking. */
 const SPEAKING = 0.02;
+/** The same for our own microphone, measured as RMS before sending. */
+const ME_SPEAKING = 0.012;
+/** How long someone still counts as speaking after going quiet, so the ring does not blink. */
+const SPEAKING_HOLD_MS = 300;
 
 /** Opus, plenty for speech. */
 const MAX_BITRATE = 48_000;
@@ -103,6 +107,11 @@ export class Voice {
   private joining?: { room: string };
   private microphone = silent.microphone;
   private volumes: Record<string, number> = JSON.parse(localStorage.getItem(VOLUMES_KEY) ?? "{}");
+  /** Each friend's latest received audio level, read from the connection's stats. */
+  private levels = new Map<string, number>();
+  private readingLevels = false;
+  /** When each id ("me" for ourselves) was last heard above the speaking level. */
+  private lastLoud = new Map<string, number>();
 
   constructor(
     private send: SendSignal,
@@ -226,17 +235,48 @@ export class Voice {
     this.publish();
   }
 
-  /** Who is talking right now; "me" for ourselves. */
+  /**
+   * Who is talking right now; "me" for ourselves. Call it a few times per second: friends' levels
+   * come from the stats, read in the background and used on the next call.
+   */
   speaking() {
-    const talking = this.level() > SPEAKING * 3 ? ["me"] : [];
-    for (const [id, { pc }] of this.members) {
-      const source = pc?.getReceivers()[0]?.getSynchronizationSources()[0];
-      if ((source?.audioLevel ?? 0) > SPEAKING) talking.push(id);
+    void this.readLevels();
+    const now = performance.now();
+    if (this.level() > ME_SPEAKING) this.lastLoud.set("me", now);
+    for (const id of this.members.keys()) {
+      if ((this.levels.get(id) ?? 0) > SPEAKING) this.lastLoud.set(id, now);
     }
-    return talking;
+    return [...this.lastLoud]
+      .filter(([id, at]) => now - at < SPEAKING_HOLD_MS && (id === "me" || this.members.has(id)))
+      .map(([id]) => id);
   }
 
-  /** Loudness of our microphone, from 0 to 1. */
+  /**
+   * The level a friend's packets carry (`getSynchronizationSources`) stays near 0 in WebView2,
+   * because our voice goes through the noise filter first; the stats measure what we decoded.
+   */
+  private async readLevels() {
+    if (this.readingLevels) return;
+    this.readingLevels = true;
+    try {
+      await Promise.all(
+        [...this.members].map(async ([id, { pc }]) => {
+          let level = 0;
+          (await pc?.getStats())?.forEach((report) => {
+            if (report.type === "inbound-rtp" && report.kind === "audio") level = report.audioLevel ?? 0;
+          });
+          this.levels.set(id, level);
+        }),
+      );
+      for (const id of this.levels.keys()) if (!this.members.has(id)) this.levels.delete(id);
+    } catch {
+      // A connection closed while we read it: the next call tries again.
+    } finally {
+      this.readingLevels = false;
+    }
+  }
+
+  /** Loudness of our microphone (RMS), from 0 to 1. */
   level() {
     return this.muted ? 0 : (this.mine?.mic.level() ?? 0);
   }
