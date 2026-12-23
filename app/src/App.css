@@ -229,8 +229,14 @@ figcaption { display: flex; justify-content: space-between; align-items: center;
 .lines a { color: var(--accent); text-underline-offset: 2px; }
 .presence, .notice { margin: 8px 0 !important; text-align: center; font-size: 0.8rem; color: var(--muted); }
 .presence span { color: var(--text); }
-.composer { grid-template-columns: 1fr auto; }
+.composer { grid-template-columns: auto 1fr auto; }
 .composer input { background: var(--panel); }
+.picture { display: block; margin: 4px 0 2px; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.picture img { display: block; max-width: min(420px, 100%); max-height: 320px; border-radius: 6px; }
+.cleared { font-size: 0.8rem; font-style: italic; color: var(--muted); }
+.viewer { position: fixed; z-index: 25; inset: 0; display: grid; place-items: center; padding: 24px; background: rgb(0 0 0 / 0.85); cursor: zoom-out; }
+.viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.chat main.dropping .lines { outline: 2px dashed var(--accent); outline-offset: -4px; border-radius: 8px; }
 
 /* Narrow window (the minimum is 640 px): a slimmer sidebar, and header buttons keep only their
    icon. The text stays for screen readers, hidden the accessible way. */

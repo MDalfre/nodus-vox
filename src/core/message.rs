@@ -16,6 +16,8 @@ pub enum Content {
         to: PeerId,
         data: String,
     },
+    /// A picture for the chat. Only sent straight to each friend (`image.rs`), never published.
+    Image(Vec<u8>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -78,6 +80,7 @@ fn encode(message: &Message) -> Vec<u8> {
             body.extend_from_slice(data.as_bytes());
             (2, body)
         }
+        Content::Image(bytes) => (3, bytes.clone()),
     };
     let mut bytes = vec![kind, message.nick.len() as u8];
     bytes.extend_from_slice(message.nick.as_bytes());
@@ -101,6 +104,7 @@ fn decode(bytes: &[u8]) -> Option<Message> {
                 data: String::from_utf8(data.to_vec()).ok()?,
             }
         }
+        3 => Content::Image(text.to_vec()),
         _ => return None,
     };
     Some(Message {
@@ -144,6 +148,17 @@ mod tests {
                 to: PeerId::random(),
                 data: "v=0\r\no=- 1\r\n".to_string(),
             },
+            ..hi()
+        };
+        let payload = cipher.seal(&message).unwrap();
+        assert_eq!(cipher.open(&payload), Some(message));
+    }
+
+    #[test]
+    fn an_image_keeps_every_byte() {
+        let cipher = RoomCipher::new([7; 32]);
+        let message = Message {
+            content: Content::Image((0..=255).collect()),
             ..hi()
         };
         let payload = cipher.seal(&message).unwrap();

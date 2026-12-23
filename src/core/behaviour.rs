@@ -4,8 +4,9 @@
 // `Infallible` event, Kotlin's `Nothing`). The warning comes from generated code, not from ours.
 #![allow(unreachable_code)]
 
+use super::image::ImageCodec;
 use libp2p::{
-    dcutr, gossipsub, identify, kad, mdns, ping, relay, rendezvous,
+    dcutr, gossipsub, identify, kad, mdns, ping, relay, rendezvous, request_response,
     swarm::{NetworkBehaviour, behaviour::toggle::Toggle},
 };
 
@@ -25,4 +26,6 @@ pub struct ClientBehaviour {
     pub kad: kad::Behaviour<kad::store::MemoryStore>,
     pub identify: identify::Behaviour,
     pub ping: ping::Behaviour,
+    /// Chat images, sent straight to each friend (`image.rs`).
+    pub images: request_response::Behaviour<ImageCodec>,
 }

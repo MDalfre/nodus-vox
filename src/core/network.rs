@@ -9,10 +9,10 @@ use std::{
 use anyhow::Result;
 use libp2p::{
     StreamProtocol, Swarm, SwarmBuilder, dcutr, gossipsub, identify, identity::Keypair, kad, mdns,
-    noise, ping, relay, rendezvous, swarm::NetworkBehaviour, tcp, yamux,
+    noise, ping, relay, rendezvous, request_response, swarm::NetworkBehaviour, tcp, yamux,
 };
 
-use super::behaviour::ClientBehaviour;
+use super::{behaviour::ClientBehaviour, image};
 
 // The server (nodus-vox-server) uses the same version and accepts this TTL: keep them compatible.
 const PROTOCOL_VERSION: &str = "/nodusvox/0.1.0";
@@ -21,6 +21,8 @@ const PROTOCOL_VERSION: &str = "/nodusvox/0.1.0";
 pub const REGISTRATION_TTL: u64 = 60;
 /// Our own DHT protocol name: we do not join the public IPFS network.
 pub const DHT_PROTOCOL: StreamProtocol = StreamProtocol::new("/nodusvox/kad/1.0.0");
+/// How long sending one image to one friend may take.
+const IMAGE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Goes before the server's name in the agent version its identify sends (nodus-vox-server).
 const SERVER_NAME_MARKER: &str = "; name=";
@@ -122,6 +124,11 @@ fn client_behaviour(
             .into(),
         identify: identify_behaviour(keypair),
         ping: ping::Behaviour::default(),
+        images: request_response::Behaviour::new(
+            [(image::PROTOCOL, request_response::ProtocolSupport::Full)],
+            // A few MB to a friend with a slow upload can take a while.
+            request_response::Config::default().with_request_timeout(IMAGE_TIMEOUT),
+        ),
     })
 }
 

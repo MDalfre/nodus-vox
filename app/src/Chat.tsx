@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { DragEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   AddPerson,
   ChevronDown,
@@ -7,12 +7,14 @@ import {
   Mic,
   More,
   PhoneOff,
+  Picture,
   Plus,
   Screen,
   SidebarToggle,
   Stop,
 } from "./icons";
 import logo from "./logo.svg";
+import { ACCEPTED_TYPES, firstImage } from "./image";
 import { Lines } from "./Lines";
 import { Confirm, Menu, MenuItem, MenuPlace } from "./menu";
 import { useToast } from "./toasts";
@@ -47,6 +49,8 @@ type Props = {
   onStopWatching: (id: string) => void;
   onSelect: (room: string) => void;
   onSay: (room: string, text: string) => void;
+  /** A picture to send to the channel: pasted, dropped or picked. */
+  onSendImage: (room: string, file: File) => void;
   onAdd: (choice: RoomChoice) => Promise<boolean>;
   onLeave: (room: string) => void;
 };
@@ -159,6 +163,9 @@ export function Chat(props: Props) {
   const form = useRoomChoice("join");
   const speaking = useSpeaking(voiceControls);
   const bottom = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  /** A file is being dragged over the chat. */
+  const [dropping, setDropping] = useState(false);
   const room = state.rooms.find((r) => r.name === state.current);
   const offers = share.screens.filter((screen) => screen.status !== "watching");
   const watching = share.screens.filter((screen) => screen.status === "watching");
@@ -174,6 +181,16 @@ export function Chat(props: Props) {
       onSay(room.name, text.trim());
       setText("");
     }
+  }
+
+  function sendImage(file: File | undefined) {
+    if (room && file) props.onSendImage(room.name, file);
+  }
+
+  function drop(event: DragEvent) {
+    event.preventDefault();
+    setDropping(false);
+    sendImage(firstImage(event.dataTransfer));
   }
 
   async function add(event: FormEvent) {
@@ -373,7 +390,18 @@ export function Chat(props: Props) {
         </aside>
       )}
 
-      <main>
+      <main
+        className={dropping ? "dropping" : undefined}
+        onDragOver={(event) => {
+          if (!room || !event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          setDropping(true);
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropping(false);
+        }}
+        onDrop={drop}
+      >
         {room ? (
           <>
             <header>
@@ -480,9 +508,34 @@ export function Chat(props: Props) {
               <div ref={bottom} />
             </div>
             <form className="composer" onSubmit={send}>
+              <button
+                type="button"
+                className="quiet icon-button"
+                aria-label="Send an image"
+                title="Send an image (you can also paste or drop one)"
+                onClick={() => picker.current?.click()}
+              >
+                <Picture />
+              </button>
+              <input
+                ref={picker}
+                type="file"
+                accept={ACCEPTED_TYPES}
+                hidden
+                onChange={(e) => {
+                  sendImage(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
               <input
                 value={text}
                 onChange={(e) => setText(e.target.value)}
+                onPaste={(e) => {
+                  const file = firstImage(e.clipboardData);
+                  if (!file) return;
+                  e.preventDefault();
+                  sendImage(file);
+                }}
                 placeholder={`Message ${room.name}`}
                 maxLength={2000}
                 autoFocus

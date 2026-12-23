@@ -2711,6 +2711,7 @@ dependencies = [
  "libp2p-quic",
  "libp2p-relay",
  "libp2p-rendezvous",
+ "libp2p-request-response",
  "libp2p-swarm",
  "libp2p-tcp",
  "libp2p-upnp",
@@ -3511,6 +3512,7 @@ dependencies = [
 name = "nodus-vox-app"
 version = "0.4.2"
 dependencies = [
+ "base64 0.22.1",
  "nodus-vox",
  "serde",
  "serde_json",

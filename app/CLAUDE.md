@@ -13,7 +13,10 @@ This is only an adapter over the `nodus_vox::core` library: networking and rooms
 - `src/version.tsx`: the app version ("NodusV 0.3.0") at the bottom of the first screen and Settings.
 - `src/state.ts`: screen state, built only from those events (plus our own sent messages). Every
   action carries `at` (stamped in `App.tsx`), so the reducer stays pure.
-- `src/Lines.tsx`: chat lines (grouping, merged join/leave notices, links via the opener plugin);
+- `src/image.ts`: a pasted, dropped or picked picture is redrawn as WebP (longest side 1920 px, which
+  also drops photo metadata); GIFs go as they are. Sent with `send_image` (base64), received as a
+  `data:` URL in the `image` event. A channel keeps its last 40 pictures in memory.
+- `src/Lines.tsx`: chat lines (grouping, merged join/leave notices, links via the opener plugin, pictures and their full-size viewer);
   `src/colors.ts`: one colour per PeerId, kept at 4.5:1 on `--bg`.
 - `src/toasts.tsx` (toasts through a React context), `src/errors.ts` (errors → toasts with a hint),
   `src/menu.tsx` (pop-up menu and confirmation dialog).

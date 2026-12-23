@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use base64::{Engine, prelude::BASE64_STANDARD};
 use nodus_vox::core::{Discovery, Event, short_id};
 use serde::Serialize;
 
@@ -34,6 +35,13 @@ pub enum UiEvent {
         id: String,
         name: String,
         text: String,
+    },
+    /// A friend's picture, ready for an `<img>`: `data:<mime>;base64,...`.
+    Image {
+        room: String,
+        id: String,
+        name: String,
+        url: String,
     },
     NotSent {
         room: String,
@@ -234,9 +242,10 @@ impl Translator {
     /// The name of a server we are connected to; if none is, of one we knew (to say which was lost).
     /// With several, the smallest PeerId wins, so the name does not jump around.
     fn server_name(&self) -> Option<String> {
-        let connected = self.connected_servers.iter().filter_map(|peer| {
-            self.names.get(peer).map(|name| (peer, name))
-        });
+        let connected = self
+            .connected_servers
+            .iter()
+            .filter_map(|peer| self.names.get(peer).map(|name| (peer, name)));
         connected
             .min()
             .or_else(|| self.names.iter().min())
@@ -275,6 +284,17 @@ fn convert(event: Event) -> UiEvent {
             id: from.id.to_string(),
             name: from.to_string(),
             data,
+        },
+        Event::Image {
+            room,
+            from,
+            mime,
+            bytes,
+        } => UiEvent::Image {
+            room,
+            id: from.id.to_string(),
+            name: from.to_string(),
+            url: format!("data:{mime};base64,{}", BASE64_STANDARD.encode(bytes)),
         },
         Event::NotSent { room, reason } => UiEvent::NotSent { room, reason },
         Event::Listening { address } => log(format!("Listening on {address}")),

@@ -13,7 +13,7 @@ use libp2p::{
     futures::StreamExt,
     gossipsub, identify, kad, mdns,
     multiaddr::Protocol,
-    ping, relay, rendezvous,
+    ping, relay, rendezvous, request_response,
     swarm::{ConnectionId, SwarmEvent, dial_opts::DialOpts},
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -21,6 +21,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use super::{
     api::{Command, Discovery, Event, Friend, ServerChoice, short_id},
     behaviour::{ClientBehaviour, ClientBehaviourEvent},
+    image::{self, ImageRequest, MAX_IMAGE_BYTES, image_type},
     invite::Invite,
     message::{Content, MAX_NICK_CHARS, Message, valid_nick},
     network,
@@ -93,6 +94,8 @@ struct Worker {
     public_address: Option<Multiaddr>,
     /// Friends the DHT found that we are still trying to reach, to report each only once.
     searching: HashSet<PeerId>,
+    /// Images on their way, to say who did not get theirs.
+    images_out: HashMap<request_response::OutboundRequestId, (String, Friend)>,
     store: Store,
     profile: Profile,
     events: UnboundedSender<Event>,
@@ -125,6 +128,7 @@ pub fn start(config: Config, store: Store, mut profile: Profile) -> Result<Node>
         addresses: HashMap::new(),
         public_address: None,
         searching: HashSet::new(),
+        images_out: HashMap::new(),
         store,
         profile,
         events: event_sender,
@@ -359,6 +363,10 @@ impl Worker {
                 self.send(room, Content::Text(text));
                 Ok(())
             }
+            Command::SendImage { room, bytes } => {
+                self.send_image(room, bytes);
+                Ok(())
+            }
             Command::Signal { room, to, data } => {
                 self.send(room, Content::Signal { to, data });
                 Ok(())
@@ -510,9 +518,172 @@ impl Worker {
                     data,
                 });
             }
-            Content::Signal { .. } | Content::Hello => {}
+            // Images never come through gossipsub; one that does is ignored.
+            Content::Signal { .. } | Content::Hello | Content::Image(_) => {}
         }
         self.remember(author);
+    }
+
+    /// How we are connected to a peer: (direct, relayed).
+    fn link_kinds(&self, peer: PeerId) -> (bool, bool) {
+        let links = self.links.values().filter(|link| link.peer == peer);
+        let (direct, relayed): (Vec<_>, Vec<_>) = links.partition(|link| !link.relayed);
+        (!direct.is_empty(), !relayed.is_empty())
+    }
+
+    /// Sends the image to each friend in the room, one by one, over a direct connection only: the
+    /// server's relay is too small for pictures (and would close the friend's text chat with it).
+    fn send_image(&mut self, room: String, bytes: Vec<u8>) {
+        let not_sent = |reason: &str| Event::NotSent {
+            room: room.clone(),
+            reason: reason.to_string(),
+        };
+        let Some(index) = self.rooms.iter().position(|r| r.name == room && r.active) else {
+            return self.emit(not_sent("you are not in that channel"));
+        };
+        if image_type(&bytes).is_none() {
+            return self.emit(not_sent("only PNG, JPEG, GIF and WebP images can be sent"));
+        }
+        if bytes.len() > MAX_IMAGE_BYTES {
+            return self.emit(not_sent("the image is too big"));
+        }
+        let message = Message {
+            nick: self.nick.clone(),
+            content: Content::Image(bytes),
+        };
+        let Some(payload) = self.rooms[index].cipher.seal(&message) else {
+            return self.warn("could not encrypt the image".to_string());
+        };
+        let mut friends: Vec<Friend> = (self.rooms[index].nicks.iter())
+            .map(|(id, nick)| Friend {
+                id: *id,
+                nick: nick.clone(),
+            })
+            .collect();
+        if friends.is_empty() {
+            return self.emit(not_sent("nobody in the channel yet"));
+        }
+        friends.sort_by(|a, b| a.nick.cmp(&b.nick));
+        let topic = self.rooms[index].topic.hash().into_string();
+        for friend in friends {
+            // While a hole punch replaces the relayed connection, both exist for a few seconds
+            // and the request could take either one.
+            let reason = match self.link_kinds(friend.id) {
+                (true, false) => None,
+                (true, true) => {
+                    Some("still switching to a direct connection, try again in a moment")
+                }
+                (false, _) => Some("only reachable through the meeting point's relay"),
+            };
+            if let Some(reason) = reason {
+                self.emit(not_sent(&format!("the image to {}: {reason}", friend.nick)));
+                continue;
+            }
+            let request = ImageRequest {
+                topic: topic.clone(),
+                payload: payload.clone(),
+            };
+            let id = self
+                .swarm
+                .behaviour_mut()
+                .images
+                .send_request(&friend.id, request);
+            self.images_out.insert(id, (room.clone(), friend));
+        }
+    }
+
+    fn handle_image_event(&mut self, event: request_response::Event<ImageRequest, u8>) {
+        match event {
+            request_response::Event::Message {
+                peer,
+                connection_id,
+                message:
+                    request_response::Message::Request {
+                        request, channel, ..
+                    },
+            } => {
+                let answer = if self.receive_image(peer, connection_id, request) {
+                    image::ACCEPTED
+                } else {
+                    image::REFUSED
+                };
+                // Fails only if the friend already gave up waiting.
+                let _ = self
+                    .swarm
+                    .behaviour_mut()
+                    .images
+                    .send_response(channel, answer);
+            }
+            request_response::Event::Message {
+                message:
+                    request_response::Message::Response {
+                        request_id,
+                        response,
+                    },
+                ..
+            } => {
+                if let Some((room, friend)) = self.images_out.remove(&request_id)
+                    && response != image::ACCEPTED
+                {
+                    let reason = format!("the image to {}: they refused it", friend.nick);
+                    self.emit(Event::NotSent { room, reason });
+                }
+            }
+            request_response::Event::OutboundFailure {
+                request_id, error, ..
+            } => {
+                if let Some((room, friend)) = self.images_out.remove(&request_id) {
+                    let reason = match error {
+                        request_response::OutboundFailure::UnsupportedProtocols => {
+                            format!(
+                                "the image to {}: their app is too old for images",
+                                friend.nick
+                            )
+                        }
+                        error => format!("the image to {}: {error}", friend.nick),
+                    };
+                    self.emit(Event::NotSent { room, reason });
+                }
+            }
+            request_response::Event::InboundFailure { .. }
+            | request_response::Event::ResponseSent { .. } => {}
+        }
+    }
+
+    /// Whether an image a friend sent is for a room we are in, readable with its key and a real
+    /// picture. Through the relay it is refused, whatever it holds.
+    fn receive_image(
+        &mut self,
+        peer: PeerId,
+        connection: ConnectionId,
+        request: ImageRequest,
+    ) -> bool {
+        if self.links.get(&connection).is_none_or(|link| link.relayed) {
+            return false;
+        }
+        let Some(room) = (self.rooms.iter())
+            .find(|room| room.active && room.topic.hash().as_str() == request.topic)
+        else {
+            return false;
+        };
+        let Some(Message {
+            nick,
+            content: Content::Image(bytes),
+        }) = room.cipher.open(&request.payload)
+        else {
+            return false;
+        };
+        let Some(mime) = image_type(&bytes).filter(|_| bytes.len() <= MAX_IMAGE_BYTES) else {
+            return false;
+        };
+        let event = Event::Image {
+            room: room.name.clone(),
+            from: Friend { id: peer, nick },
+            mime,
+            bytes,
+        };
+        self.emit(event);
+        true
     }
 
     fn friend_left(&mut self, room: usize, peer: PeerId) {
@@ -954,6 +1125,7 @@ impl Worker {
                     self.receive(author, &message.topic, &message.data);
                 }
             }
+            ClientBehaviourEvent::Images(event) => self.handle_image_event(event),
             ClientBehaviourEvent::Ping(ping::Event {
                 peer,
                 result: Ok(rtt),

@@ -56,6 +56,14 @@ export const ChevronDown = () => (
   </Icon>
 );
 
+export const Picture = () => (
+  <Icon>
+    <rect x="3" y="3" width="18" height="18" rx="2" />
+    <circle cx="9" cy="9" r="2" />
+    <path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21" />
+  </Icon>
+);
+
 export const Hash = () => (
   <Icon>
     <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />

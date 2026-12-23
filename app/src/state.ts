@@ -8,6 +8,8 @@ export type NodeEvent =
   | { type: "friendJoined"; room: string; id: string; name: string }
   | { type: "friendLeft"; room: string; id: string; name: string }
   | { type: "message"; room: string; id: string; name: string; text: string }
+  /** `url` is a `data:` URL of the picture. */
+  | { type: "image"; room: string; id: string; name: string; url: string }
   | { type: "notSent"; room: string; reason: string }
   | { type: "signal"; room: string; id: string; name: string; data: string }
   | { type: "log"; text: string }
@@ -32,7 +34,16 @@ export type Presence = {
 
 /** `at` is when it arrived, in milliseconds since 1970 (`Date.now()`). */
 export type Line =
-  | { kind: "message"; id: string; from: string; mine?: boolean; text: string; at: number }
+  | {
+      kind: "message";
+      id: string;
+      from: string;
+      mine?: boolean;
+      text: string;
+      /** A picture instead of text, as a `data:` URL; `null` once cleared to save memory. */
+      image?: string | null;
+      at: number;
+    }
   | { kind: "notice"; text: string; at: number }
   /** Arrivals and departures close together, shown as one quiet line. */
   | { kind: "presence"; people: Presence[]; at: number };
@@ -66,6 +77,7 @@ export type Action = (
   | NodeEvent
   | { type: "select"; room: string }
   | { type: "said"; room: string; text: string }
+  | { type: "sentImage"; room: string; url: string }
   | { type: "peerNet"; id: string; net: PeerNet }
   | { type: "dismissUnreachable" }
 ) & { at: number };
@@ -83,6 +95,8 @@ export const initialState: State = {
 
 /** Keeps memory bounded on long sessions. */
 const MAX_LINES = 500;
+/** Pictures kept per channel; older ones are cleared (up to 5 MB each). */
+export const MAX_IMAGES = 40;
 
 /** Who left and came back within this long "reconnected". */
 const RECONNECT_MS = 30_000;
@@ -99,6 +113,18 @@ const addLine = (line: Line) => (room: Room) => ({
   ...room,
   lines: [...room.lines, line].slice(-MAX_LINES),
 });
+
+/** Adds a picture, clearing the oldest ones beyond `MAX_IMAGES`. */
+const addImage = (line: Line) => (room: Room) => {
+  const lines = [...room.lines, line].slice(-MAX_LINES);
+  let kept = 0;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const old = lines[i];
+    if (old.kind !== "message" || !old.image) continue;
+    if (++kept > MAX_IMAGES) lines[i] = { ...old, image: null };
+  }
+  return { ...room, lines };
+};
 
 /** Adds someone's arrival or departure, merging it into the last line when it is recent. */
 function presence(room: Room, id: string, name: string, joined: boolean, at: number): Room {
@@ -160,6 +186,15 @@ export function reducer(state: State, action: Action): State {
     case "message": {
       const { id, name: from, text, at } = action;
       return update(state, action.room, addLine({ kind: "message", id, from, text, at }));
+    }
+    case "image": {
+      const { id, name: from, url, at } = action;
+      return update(state, action.room, addImage({ kind: "message", id, from, text: "", image: url, at }));
+    }
+    case "sentImage": {
+      const { url, at } = action;
+      const line: Line = { kind: "message", id: "me", from: "You", mine: true, text: "", image: url, at };
+      return update(state, action.room, addImage(line));
     }
     case "said": {
       const { text, at } = action;

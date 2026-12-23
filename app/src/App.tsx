@@ -8,6 +8,7 @@ import { silent, Voice } from "./voice";
 import { idle, ScreenShare } from "./share";
 import { Action, initialState, NodeEvent, reducer } from "./state";
 import { errorToast } from "./errors";
+import { prepareImage } from "./image";
 import { ToastContext, Toasts, useToastList } from "./toasts";
 import { UpdateBar } from "./Updater";
 import { MeetingPointBar } from "./MeetingPointBar";
@@ -28,6 +29,7 @@ const SOURCES: Record<string, string> = {
   create_room: "Channel",
   leave_room: "Channel",
   say: "Chat",
+  send_image: "Chat",
 };
 
 /** `Omit` that keeps a union a union (the plain one would merge its members). */
@@ -251,6 +253,14 @@ export default function App() {
         onSelect={(room) => dispatch({ type: "select", room })}
         onSay={async (room, text) => {
           if (await call("say", { room, text })) dispatch({ type: "said", room, text });
+        }}
+        onSendImage={async (room, file) => {
+          try {
+            const { url, base64 } = await prepareImage(file);
+            if (await call("send_image", { room, image: base64 })) dispatch({ type: "sentImage", room, url });
+          } catch (e) {
+            push({ tone: "error", source: "Chat", text: e instanceof Error ? e.message : String(e) });
+          }
         }}
         onAdd={add}
         onLeave={(room) => call("leave_room", { room })}

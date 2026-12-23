@@ -215,6 +215,14 @@ impl Screen {
             }
             Event::Message { room, from, text } => println!("{}[{from}] {text}", self.label(&room)),
             // Screen sharing needs the window.
+            // The terminal cannot show pictures: it only says one arrived.
+            Event::Image {
+                room, from, bytes, ..
+            } => println!(
+                "{}[{from}] sent an image ({} KB), shown only in the window",
+                self.label(&room),
+                bytes.len().div_ceil(1024)
+            ),
             Event::Signal { .. } => {}
             Event::NotSent { reason, .. } => println!("(message not sent: {reason})"),
             Event::Listening { address } => println!("Listening on {address}"),

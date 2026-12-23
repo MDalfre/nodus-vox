@@ -167,7 +167,15 @@ No ports/traits: the two enums are the contract. `core/mod.rs` lists all an adap
   rendezvous timer). `core::start` returns the channel ends.
 - `core/room.rs`: state of a room we are in.
 - `core/invite.rs`: invite code (key + server) and room topic (`nodusvox/room/<sha256 of the key>`).
-- `core/message.rs`: messages (hello or text, with the sender's nickname), XChaCha20-Poly1305.
+- `core/message.rs`: messages (hello, text, signal or image, with the sender's nickname),
+  XChaCha20-Poly1305.
+- `core/image.rs`: chat images over their own request-response protocol (`/nodusvox/image/1`),
+  sent straight to each friend in the room, never on gossipsub (64 KiB per message) nor through the
+  server's relay (1 MiB per circuit): a friend reached only through the relay, or while both kinds of
+  connection exist after a hole punch, is skipped with `Event::NotSent`. The request carries the
+  room topic plus the image sealed with the room key; the receiver refuses it on a relayed
+  connection. The type comes from the first bytes (PNG, JPEG, GIF, WebP; never SVG), 5 MiB at most,
+  60 s timeout. Apps without the protocol fail to negotiate it ("their app is too old").
 - `core/store.rs`: profile folder (`%APPDATA%\nodusvox`, or `--profile` / `NODUSVOX_HOME`) with
   `identity.key` and `profile.json` (nick, rooms with their invite codes: secrets).
 - Finding friends, in order of independence: mDNS (LAN), cached addresses, private DHT (needs one

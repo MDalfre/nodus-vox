@@ -5,9 +5,11 @@ mod events;
 
 use std::sync::Mutex;
 
+use base64::{Engine, prelude::BASE64_STANDARD};
 use events::Translator;
 use nodus_vox::core::{
-    self, Command, Config, Invite, MAX_NICK_CHARS, Node, ServerChoice, Store, parse_server, valid_nick,
+    self, Command, Config, Invite, MAX_NICK_CHARS, Node, ServerChoice, Store, parse_server,
+    valid_nick,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -146,6 +148,13 @@ fn say(app: State<'_, App>, room: String, text: String) -> Result<(), String> {
     send(&app, Command::Say { room, text })
 }
 
+/// `image` is the file's bytes in base64; the core checks that it is a picture.
+#[tauri::command]
+fn send_image(app: State<'_, App>, room: String, image: String) -> Result<(), String> {
+    let bytes = BASE64_STANDARD.decode(image).map_err(text_of)?;
+    send(&app, Command::SendImage { room, bytes })
+}
+
 #[tauri::command]
 fn signal(app: State<'_, App>, room: String, to: String, data: String) -> Result<(), String> {
     let to = to.parse().map_err(text_of)?;
@@ -205,6 +214,7 @@ pub fn run() {
             saved_profile,
             start,
             say,
+            send_image,
             signal,
             create_room,
             join_room,

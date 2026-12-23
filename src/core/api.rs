@@ -13,6 +13,12 @@ pub enum Command {
         room: String,
         text: String,
     },
+    /// Sends a picture (PNG, JPEG, GIF or WebP, up to `MAX_IMAGE_BYTES`) straight to each friend
+    /// in the room we have a direct connection with.
+    SendImage {
+        room: String,
+        bytes: Vec<u8>,
+    },
     /// Sends app data to one member of a room.
     Signal {
         room: String,
@@ -80,6 +86,13 @@ pub enum Event {
         room: String,
         from: Friend,
         text: String,
+    },
+    /// A picture a friend sent. `mime` comes from the bytes themselves (`image_type`).
+    Image {
+        room: String,
+        from: Friend,
+        mime: &'static str,
+        bytes: Vec<u8>,
     },
     /// App data a member sent to us.
     Signal {

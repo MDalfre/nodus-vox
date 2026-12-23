@@ -40,6 +40,7 @@ No accounts. No company in the middle listening. Just you and your friends.
 | 🪪 **No accounts** | No e-mail, no phone number, no sign-up. Your identity is a key that lives on your computer. |
 | 🎙️ **Voice that sounds good** | Opus audio with echo cancellation and RNNoise noise suppression, so the keyboard stays out of the call. |
 | 🖥️ **Share your screen** | 720p at 30 fps, with its sound if you want. Friends choose to watch; nothing is uploaded until someone clicks **Watch**. A **beta** mode encodes the screen once for everyone watching. |
+| 🖼️ **Share pictures** | Paste, drop or pick an image in the chat. It goes straight to each friend, shrunk and without the photo's location data. |
 | 🔄 **Updates itself** | New versions show up inside the app: one click to update. |
 
 Made for groups of up to about **10 friends**: a game night, a study group, the family.
@@ -171,6 +172,7 @@ Next to each friend, the app shows how you are connected: **directly**, or **thr
 - [x] Beta screen sharing that encodes the screen once for every friend, with its sound *(being tested)*
 - [ ] Bigger groups: let friends pass the shared screen along (a sharing tree)
 - [ ] Route voice through a third friend when two cannot connect directly
+- [x] Pictures in the chat
 - [ ] Message history that survives a restart
 - [ ] Signed installer and clickable `nodusvox://` invite links
 

@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Fragment, ReactNode } from "react";
+import { Fragment, ReactNode, useEffect, useState } from "react";
 import { personColor } from "./colors";
 import { short } from "./Members";
 import { Line, Presence } from "./state";
@@ -88,9 +88,47 @@ function Linked({ text }: { text: string }) {
   return <>{parts}</>;
 }
 
+/** A picture over the whole window; a click or Escape closes it. */
+function Viewer({ url, onClose }: { url: string; onClose: () => void }) {
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [onClose]);
+  return (
+    <div className="viewer" role="dialog" aria-label="Image" onClick={onClose}>
+      <img src={url} alt="" />
+    </div>
+  );
+}
+
+type PictureProps = {
+  url: string | null;
+  from: string;
+  /** The newest line: once loaded, the picture is scrolled into view (its height was unknown). */
+  last: boolean;
+  onOpen: (url: string) => void;
+};
+
+/** A picture in the chat; a click shows it full size. */
+function Picture({ url, from, last, onOpen }: PictureProps) {
+  if (url === null) return <p className="cleared">Image cleared to save memory</p>;
+  return (
+    <button className="picture" title="Show full size" onClick={() => onOpen(url)}>
+      <img
+        src={url}
+        alt={`Image from ${from}`}
+        onLoad={(event) => last && event.currentTarget.scrollIntoView({ block: "end" })}
+      />
+    </button>
+  );
+}
+
 export function Lines({ lines }: { lines: Line[] }) {
+  const [open, setOpen] = useState<string>();
   return (
     <>
+      {open && <Viewer url={open} onClose={() => setOpen(undefined)} />}
       {lines.map((line, index) => {
         if (line.kind === "presence") return <PresenceLine key={index} {...line} />;
         if (line.kind === "notice")
@@ -119,9 +157,18 @@ export function Lines({ lines }: { lines: Line[] }) {
                 <time dateTime={new Date(line.at).toISOString()}>{clock(line.at)}</time>
               </div>
             )}
-            <p>
-              <Linked text={line.text} />
-            </p>
+            {line.image !== undefined ? (
+              <Picture
+                url={line.image}
+                from={line.from}
+                last={index === lines.length - 1}
+                onOpen={setOpen}
+              />
+            ) : (
+              <p>
+                <Linked text={line.text} />
+              </p>
+            )}
           </div>
         );
       })}
