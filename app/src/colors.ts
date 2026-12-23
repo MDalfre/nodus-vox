@@ -1,7 +1,7 @@
 // One colour per person, the same on every computer: it comes from their PeerId.
 
 /** The page background (`--bg` in App.css), which names must stand out against. */
-const BACKGROUND: Rgb = [0x0d, 0x12, 0x26];
+const BACKGROUND: Rgb = [0x0a, 0x0a, 0x0a];
 /** WCAG AA for normal text. */
 const MIN_CONTRAST = 4.5;
 

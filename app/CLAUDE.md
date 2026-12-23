@@ -31,7 +31,8 @@ This is only an adapter over the `nodus_vox::core` library: networking and rooms
 - `src/preview.ts`: while we share, grabs a frame (`ImageCapture`) every 20 s and sends it with
   `send_preview`; friends get `screenPreview` events (`state.previews`, by PeerId) and show it on
   the "LIVE" card in `Chat.tsx`.
-- Theme "Noite" (`App.css`): navy, `--accent` lavender for what you click or choose, `--online`
+- Theme "Grafite" (`App.css`): near-black greys, `--accent` light grey for what you click or
+  choose, `--you` lavender for your own avatar and name, `--online`
   green only for live states (online, talking, voice, mic level), red to leave or stop. Most icons
   in `src/icons.tsx` are copied from Lucide (ISC). `colors.ts` keeps names at 4.5:1 on `--bg`, so
   its `BACKGROUND` must follow `--bg`.

@@ -1,22 +1,25 @@
-/* The "Noite" theme: navy, a lavender accent for what you click or choose, green only for what is
-   alive (online, talking, voice connected), red to leave, stop, or mark a live screen. Every
-   pairing below is at least 4.5:1 for text (muted on raised: 5.9:1). */
+/* The "Grafite" theme: near-black greys, a light grey accent for what you click or choose,
+   lavender only for you (your avatar and name), green only for what is alive (online, talking,
+   voice connected), red to leave, stop, or mark a live screen. Every pairing below is at least
+   4.5:1 for text (muted on raised: 6.1:1). */
 :root {
-  --bg: #0d1226;
-  --panel: #131a33;
-  --raised: #1e2648;
-  --line: #2b3459;
-  --text: #e8eaf7;
-  --muted: #9aa3c7;
-  --accent: #a5b4fc;
-  /* Text on --accent: 8.4:1. */
-  --ink: #151a3d;
+  --bg: #0a0a0a;
+  --panel: #181818;
+  --raised: #242424;
+  --line: #2e2e2e;
+  --text: #ededed;
+  --muted: #a3a3a3;
+  --accent: #e4e4e4;
+  /* Text on --accent: 14.5:1; on --you: 9.2:1. */
+  --ink: #141414;
+  --you: #a5b4fc;
   --online: #34d399;
   --danger: #e5484d;
   /* White text on it reaches 5.7:1 (the LIVE badge, "Stop" buttons). */
   --danger-strong: #c4262c;
-  /* Borders of fields: 3.7:1 on --bg, as WCAG 1.4.11 asks of controls. Dividers keep --line. */
-  --field-border: #5f6a9a;
+  /* Borders of fields: 3.7:1 on --bg (3.3:1 on --panel), as WCAG 1.4.11 asks of controls.
+     Dividers keep --line. */
+  --field-border: #6b6b6b;
   color-scheme: dark;
   font: 14px/1.5 "Inter Variable", "Segoe UI", system-ui, sans-serif;
   background: var(--bg);
@@ -161,7 +164,7 @@ aside > .channels { flex: 1; min-height: 0; overflow-y: auto; display: flex; fle
 .member .icon { color: var(--muted); }
 .avatar { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--raised); font-size: 12px; font-weight: 700; }
 .avatar.speaking { box-shadow: 0 0 0 2px var(--online); }
-.avatar.mine { background: var(--accent); color: var(--ink); }
+.avatar.mine { background: var(--you); color: var(--ink); }
 .avatar.big { width: 36px; height: 36px; font-size: 15px; }
 .volume { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px 35px; }
 .volume button { white-space: nowrap; }
@@ -191,7 +194,7 @@ em { font: 700 11px/1 "Inter Variable", sans-serif; font-style: normal; letter-s
 .voice-status b { display: block; color: var(--online); font-size: 0.85rem; }
 .voice-status small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .userbar { display: flex; align-items: center; gap: 2px; padding: 8px 8px 8px 12px; }
-.userbar .avatar { margin-right: 6px; background: var(--accent); color: var(--ink); }
+.userbar .avatar { margin-right: 6px; background: var(--you); color: var(--ink); }
 .userbar .name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .userbar .off { color: #ff8a8e; }
 .settings { width: min(440px, calc(100vw - 32px)); padding: 20px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
@@ -237,7 +240,7 @@ figcaption { display: flex; justify-content: space-between; align-items: center;
 .message:hover { background: color-mix(in srgb, var(--raised) 40%, transparent); }
 .who { display: flex; align-items: baseline; gap: 8px; }
 .who b { color: var(--accent); }
-.mine .who b { color: var(--accent); }
+.mine .who b { color: var(--you); }
 /* "Today": a line across with the day in the middle. */
 .day { display: flex; align-items: center; gap: 12px; margin: 16px 8px 4px !important; font-size: 0.8rem; color: var(--muted); }
 .day::before, .day::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
