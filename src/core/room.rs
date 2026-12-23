@@ -1,6 +1,6 @@
 //! A room we are in.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Instant};
 
 use anyhow::{Context, Result};
 use libp2p::{PeerId, gossipsub, rendezvous};
@@ -21,6 +21,9 @@ pub struct Room {
     pub registered: bool,
     /// Nicknames of the friends who have said something (or hello).
     pub nicks: HashMap<PeerId, String>,
+    /// When someone last came in, or we did: hellos are repeated for a while after it, since the
+    /// first one can be lost while a relayed connection gives way to a direct one.
+    pub arrival: Option<Instant>,
 }
 
 impl Room {
@@ -36,6 +39,7 @@ impl Room {
             active: false,
             registered: false,
             nicks: HashMap::new(),
+            arrival: None,
         })
     }
 

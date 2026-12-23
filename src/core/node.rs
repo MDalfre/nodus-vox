@@ -35,6 +35,10 @@ const RENDEZVOUS_INTERVAL: Duration = Duration::from_secs(15);
 /// How long a direct connection must have lasted before we drop the relayed one. Closing right
 /// away can leave the other side, which may not have the direct one yet, with no connection at all.
 const RELAY_GRACE: Duration = Duration::from_secs(5);
+/// How long after an arrival in a room we keep saying hello (on each rendezvous tick). A friend
+/// whose only hello was lost would otherwise stay invisible until someone restarts; repeating it
+/// forever would eat the relay circuit's 1 MiB.
+const HELLO_REPEAT_FOR: Duration = Duration::from_secs(120);
 
 pub struct Config {
     pub nick: String,
@@ -166,6 +170,7 @@ impl Worker {
                     self.dial_known_peers();
                     self.refresh_rendezvous();
                     self.search_dht();
+                    self.repeat_hellos();
                 }
             }
         }
@@ -211,6 +216,7 @@ impl Worker {
             return Ok(());
         }
         room.active = true;
+        room.arrival = Some(Instant::now());
         let topic = room.topic.clone();
         self.swarm.behaviour_mut().gossipsub.subscribe(&topic)?;
         // Fails when nobody is there yet; whoever arrives later asks for it.
@@ -218,6 +224,22 @@ impl Worker {
         self.refresh_rendezvous();
         self.search_dht();
         Ok(())
+    }
+
+    /// Says hello again in the rooms someone came into lately, in case the first hello was lost:
+    /// friends already know us, so only one who missed it sees anything (`FriendJoined`).
+    fn repeat_hellos(&mut self) {
+        for index in 0..self.rooms.len() {
+            let room = &self.rooms[index];
+            if room.active
+                && room
+                    .arrival
+                    .is_some_and(|at| at.elapsed() < HELLO_REPEAT_FOR)
+            {
+                // Fails when nobody is there, which is fine.
+                let _ = self.publish(index, Content::Hello);
+            }
+        }
     }
 
     /// Leaves a room without forgetting it: friends see us go and we stop hearing from it.
@@ -1144,9 +1166,11 @@ impl Worker {
             ClientBehaviourEvent::Gossipsub(gossipsub::Event::Subscribed { topic, .. }) => {
                 if let Some(room) = self.room_with_topic(&topic)
                     && self.rooms[room].active
-                    && let Err(error) = self.publish(room, Content::Hello)
                 {
-                    self.warn(format!("could not say hello: {error}"));
+                    self.rooms[room].arrival = Some(Instant::now());
+                    if let Err(error) = self.publish(room, Content::Hello) {
+                        self.warn(format!("could not say hello: {error}"));
+                    }
                 }
             }
             ClientBehaviourEvent::Gossipsub(gossipsub::Event::Unsubscribed { peer_id, topic }) => {

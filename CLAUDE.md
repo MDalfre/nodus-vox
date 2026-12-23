@@ -194,6 +194,11 @@ No ports/traits: the two enums are the contract. `core/mod.rs` lists all an adap
   that we are only in the room being looked at, plus any with voice, a shared or a watched screen.
   Messages sent to a room we are not in are not received.
 - Nicknames are self-declared and travel inside each encrypted message; shown as `nick (short id)`.
+- A friend shows up in a room (`FriendJoined`) with their first message, normally the hello sent
+  when each side sees the other subscribe. Both hellos go at the same moment; when both were lost,
+  nobody saw anybody (nor their LIVE screen) until a restart. So for 2 minutes after anyone arrives
+  (`HELLO_REPEAT_FOR`), the hello is repeated on each 15 s tick; never forever, which would eat the
+  relay circuit's 1 MiB.
 - One identity per profile: two instances on the same PC need different `--profile` and `--port`.
 - A server started with `--name` sends it in identify's agent version
   (`nodus-vox-server/0.1.0; name=Global SP #1`); `network::server_name` reads it (cleaned, up to 32
