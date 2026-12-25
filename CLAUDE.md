@@ -199,6 +199,12 @@ No ports/traits: the two enums are the contract. `core/mod.rs` lists all an adap
   nobody saw anybody (nor their LIVE screen) until a restart. So for 2 minutes after anyone arrives
   (`HELLO_REPEAT_FOR`), the hello is repeated on each 15 s tick; never forever, which would eat the
   relay circuit's 1 MiB.
+- gossipsub tells a peer our rooms only once, on the first connection. If that is lost (several
+  addresses dialed at once, relayed connection replaced), that peer never sends us anything and we
+  do not see them, however many hellos we send. `announce_rooms` repeats it: when a connection to a
+  friend is added or closed while another remains, and on ticks for connected friends we do not see
+  in a room (each tick for 2 minutes, then every 2 minutes). The friend answers with a hello, even
+  in older apps.
 - One identity per profile: two instances on the same PC need different `--profile` and `--port`.
 - A server started with `--name` sends it in identify's agent version
   (`nodus-vox-server/0.1.0; name=Global SP #1`); `network::server_name` reads it (cleaned, up to 32

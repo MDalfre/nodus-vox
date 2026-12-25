@@ -8,13 +8,16 @@ use std::{
 use anyhow::{Context, Result};
 use libp2p::{
     Multiaddr, PeerId, Swarm,
-    core::transport::ListenerId,
+    core::{ConnectedPoint, transport::ListenerId},
     dcutr,
     futures::StreamExt,
     gossipsub, identify, kad, mdns,
     multiaddr::Protocol,
     ping, relay, rendezvous, request_response,
-    swarm::{ConnectionId, SwarmEvent, dial_opts::DialOpts},
+    swarm::{
+        ConnectionId, FromSwarm, NetworkBehaviour, SwarmEvent, behaviour::ConnectionEstablished,
+        dial_opts::DialOpts,
+    },
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -39,6 +42,9 @@ const RELAY_GRACE: Duration = Duration::from_secs(5);
 /// whose only hello was lost would otherwise stay invisible until someone restarts; repeating it
 /// forever would eat the relay circuit's 1 MiB.
 const HELLO_REPEAT_FOR: Duration = Duration::from_secs(120);
+/// Once `HELLO_REPEAT_FOR` is over, a connected friend we still do not see in a room is told about
+/// our rooms only on every so many ticks (2 minutes): they are most likely in another room.
+const SLOW_ANNOUNCE_TICKS: u32 = 8;
 
 pub struct Config {
     pub nick: String,
@@ -92,6 +98,8 @@ struct Worker {
     join_all: bool,
     /// Open connections, to know when a relayed one is no longer needed.
     links: HashMap<ConnectionId, Link>,
+    /// Timer ticks so far, for what is not done on every one.
+    ticks: u32,
     /// Direct addresses of the peers we are connected to, to be remembered if they are friends.
     addresses: HashMap<PeerId, Vec<Multiaddr>>,
     /// How the server last saw us, to report only changes.
@@ -106,7 +114,25 @@ struct Worker {
 }
 
 /// Goes online, enters every saved room and keeps running in a background task (a coroutine).
-pub fn start(config: Config, store: Store, mut profile: Profile) -> Result<Node> {
+pub fn start(config: Config, store: Store, profile: Profile) -> Result<Node> {
+    let (worker, events) = build(config, store, profile)?;
+    let id = *worker.swarm.local_peer_id();
+    let (commands, command_receiver) = unbounded_channel();
+    tokio::spawn(worker.run(command_receiver));
+
+    Ok(Node {
+        id,
+        commands,
+        events,
+    })
+}
+
+/// Everything `start` does before the background task.
+fn build(
+    config: Config,
+    store: Store,
+    mut profile: Profile,
+) -> Result<(Worker, UnboundedReceiver<Event>)> {
     let nick = valid_nick(&config.nick)
         .with_context(|| format!("the nickname needs 1 to {MAX_NICK_CHARS} characters"))?;
     if profile.nick.as_ref() != Some(&nick) {
@@ -116,9 +142,7 @@ pub fn start(config: Config, store: Store, mut profile: Profile) -> Result<Node>
 
     let mut swarm = network::build_client_swarm(store.identity()?, config.mdns, config.hole_punch)?;
     network::listen(&mut swarm, config.port)?;
-    let id = *swarm.local_peer_id();
 
-    let (commands, command_receiver) = unbounded_channel();
     let (event_sender, events) = unbounded_channel();
     let mut worker = Worker {
         swarm,
@@ -129,6 +153,7 @@ pub fn start(config: Config, store: Store, mut profile: Profile) -> Result<Node>
         relay_first: config.relay_first,
         join_all: config.join_all,
         links: HashMap::new(),
+        ticks: 0,
         addresses: HashMap::new(),
         public_address: None,
         searching: HashSet::new(),
@@ -144,13 +169,7 @@ pub fn start(config: Config, store: Store, mut profile: Profile) -> Result<Node>
     if let Some(address) = config.friend {
         worker.swarm.dial(address)?;
     }
-    tokio::spawn(worker.run(command_receiver));
-
-    Ok(Node {
-        id,
-        commands,
-        events,
-    })
+    Ok((worker, events))
 }
 
 impl Worker {
@@ -165,15 +184,19 @@ impl Worker {
                     None => break, // the adapter is gone
                 },
                 event = self.swarm.select_next_some() => self.handle_event(event),
-                _ = timer.tick() => {
-                    self.drop_redundant_relays();
-                    self.dial_known_peers();
-                    self.refresh_rendezvous();
-                    self.search_dht();
-                    self.repeat_hellos();
-                }
+                _ = timer.tick() => self.tick(),
             }
         }
+    }
+
+    fn tick(&mut self) {
+        self.ticks = self.ticks.wrapping_add(1);
+        self.drop_redundant_relays();
+        self.dial_known_peers();
+        self.refresh_rendezvous();
+        self.search_dht();
+        self.announce_to_missing();
+        self.repeat_hellos();
     }
 
     fn emit(&self, event: Event) {
@@ -239,6 +262,53 @@ impl Worker {
                 // Fails when nobody is there, which is fine.
                 let _ = self.publish(index, Content::Hello);
             }
+        }
+    }
+
+    /// Tells a connected friend again which rooms we are in. gossipsub does it only once, on the
+    /// first connection to each peer: if that connection dies with the message on its way (several
+    /// addresses are dialed at once, or a relayed connection gives way to a direct one), the friend
+    /// never sends us anything and stays invisible to us, until one of us leaves and comes back.
+    ///
+    /// It has no function for this, so we replay the "first connection" notice, which only sends
+    /// the subscriptions. The friend gets a `Subscribed` even if they knew, and answers with a hello.
+    fn announce_rooms(&mut self, peer: PeerId) {
+        let endpoint = ConnectedPoint::Listener {
+            local_addr: Multiaddr::empty(),
+            send_back_addr: Multiaddr::empty(),
+        };
+        self.swarm
+            .behaviour_mut()
+            .gossipsub
+            .on_swarm_event(FromSwarm::ConnectionEstablished(ConnectionEstablished {
+                peer_id: peer,
+                connection_id: ConnectionId::new_unchecked(0),
+                endpoint: &endpoint,
+                failed_addresses: &[],
+                other_established: 0,
+            }));
+    }
+
+    /// Announces our rooms to the friends we are connected to but do not see in one of them: on
+    /// each tick for a while, then rarely, since they may simply not be in that room.
+    fn announce_to_missing(&mut self) {
+        let slow_tick = self.ticks.is_multiple_of(SLOW_ANNOUNCE_TICKS);
+        let recent = |at: Instant| at.elapsed() < HELLO_REPEAT_FOR;
+        let missing: HashSet<PeerId> = self
+            .links
+            .values()
+            .filter(|link| !self.is_server(&link.peer))
+            .filter(|link| {
+                self.rooms.iter().any(|room| {
+                    room.active
+                        && !room.nicks.contains_key(&link.peer)
+                        && (slow_tick || recent(link.since) || room.arrival.is_some_and(recent))
+                })
+            })
+            .map(|link| link.peer)
+            .collect();
+        for peer in missing {
+            self.announce_rooms(peer);
         }
     }
 
@@ -525,6 +595,8 @@ impl Worker {
             nick: message.nick,
         };
         if is_new {
+            // They may not see us yet, even if they have been here for long: repeat our hello.
+            room.arrival = Some(Instant::now());
             self.emit(Event::FriendJoined {
                 room: name.clone(),
                 friend: from.clone(),
@@ -1017,7 +1089,11 @@ impl Worker {
                     relayed: endpoint.is_relayed(),
                     since: Instant::now(),
                 };
+                let another = self.links.values().any(|link| link.peer == peer_id);
                 self.links.insert(connection_id, link);
+                if another && !self.is_server(&peer_id) {
+                    self.announce_rooms(peer_id);
+                }
             }
             SwarmEvent::ConnectionClosed {
                 peer_id,
@@ -1038,6 +1114,9 @@ impl Worker {
                         }
                         self.friend_left(index, peer_id);
                     }
+                } else if !self.is_server(&peer_id) {
+                    // What was on its way through the closed connection is lost.
+                    self.announce_rooms(peer_id);
                 }
             }
             SwarmEvent::OutgoingConnectionError {
@@ -1162,12 +1241,16 @@ impl Worker {
                 ..
             }) => self.dial_providers(providers),
             ClientBehaviourEvent::Rendezvous(event) => self.handle_rendezvous_event(event),
-            // Someone arrived: introduce ourselves.
-            ClientBehaviourEvent::Gossipsub(gossipsub::Event::Subscribed { topic, .. }) => {
+            // Someone arrived, or does not see us (`announce_rooms`): introduce ourselves.
+            ClientBehaviourEvent::Gossipsub(gossipsub::Event::Subscribed { peer_id, topic }) => {
                 if let Some(room) = self.room_with_topic(&topic)
                     && self.rooms[room].active
                 {
-                    self.rooms[room].arrival = Some(Instant::now());
+                    // A friend we already see repeats it until they see us: one hello each time
+                    // is enough.
+                    if !self.rooms[room].nicks.contains_key(&peer_id) {
+                        self.rooms[room].arrival = Some(Instant::now());
+                    }
                     if let Err(error) = self.publish(room, Content::Hello) {
                         self.warn(format!("could not say hello: {error}"));
                     }
@@ -1270,4 +1353,97 @@ fn is_loopback(address: &Multiaddr) -> bool {
     address
         .iter()
         .any(|part| matches!(part, Protocol::Ip4(ip) if ip.is_loopback()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PATIENCE: Duration = Duration::from_secs(10);
+
+    fn worker(
+        nick: &str,
+        invite: &Invite,
+        friend: Option<Multiaddr>,
+    ) -> (Worker, UnboundedReceiver<Event>, std::path::PathBuf) {
+        let folder =
+            std::env::temp_dir().join(format!("nodusvox-node-{nick}-{}", std::process::id()));
+        let store = Store::open(Some(folder.clone())).unwrap();
+        let mut profile = Profile::default();
+        profile.add_room(Some("room".into()), invite).unwrap();
+        let config = Config {
+            nick: nick.into(),
+            server: None,
+            friend,
+            mdns: false,
+            relay_first: false,
+            hole_punch: false,
+            port: 0,
+            join_all: true,
+        };
+        let (worker, events) = build(config, store, profile).unwrap();
+        (worker, events, folder)
+    }
+
+    fn sees_someone(worker: &Worker) -> bool {
+        !worker.rooms[0].nicks.is_empty()
+    }
+
+    /// Runs both nodes for up to `limit`, until `done`. `lost` says which events never arrive.
+    async fn run_both(
+        a: &mut Worker,
+        b: &mut Worker,
+        limit: Duration,
+        lost: impl Fn(&SwarmEvent<ClientBehaviourEvent>) -> bool,
+        done: impl Fn(&Worker, &Worker) -> bool,
+    ) -> bool {
+        let deadline = tokio::time::Instant::now() + limit;
+        while !done(a, b) {
+            tokio::select! {
+                event = a.swarm.select_next_some() => if !lost(&event) { a.handle_event(event) },
+                event = b.swarm.select_next_some() => if !lost(&event) { b.handle_event(event) },
+                _ = tokio::time::sleep_until(deadline) => return false,
+            }
+        }
+        true
+    }
+
+    /// Two friends connected for long, whose first subscriptions and hellos were all lost, used to
+    /// stay invisible to each other until one left the room and came back.
+    #[tokio::test]
+    async fn friends_whose_first_messages_were_lost_still_meet() {
+        let invite = Invite::generate(None).unwrap();
+        let (mut a, _a_events, a_folder) = worker("a", &invite, None);
+        let address = loop {
+            if let SwarmEvent::NewListenAddr { address, .. } = a.swarm.select_next_some().await
+                && is_loopback(&address)
+            {
+                break address;
+            }
+        };
+        let (mut b, _b_events, b_folder) = worker("b", &invite, Some(address));
+
+        let gossip = |event: &SwarmEvent<ClientBehaviourEvent>| {
+            matches!(
+                event,
+                SwarmEvent::Behaviour(ClientBehaviourEvent::Gossipsub(_))
+            )
+        };
+        run_both(&mut a, &mut b, Duration::from_secs(2), gossip, |_, _| false).await;
+        assert!(!a.links.is_empty() && !b.links.is_empty(), "not connected");
+        assert!(!sees_someone(&a) && !sees_someone(&b));
+
+        // Long after the arrival, when hellos are no longer repeated.
+        for worker in [&mut a, &mut b] {
+            worker.rooms[0].arrival = None;
+        }
+        // Only b notices, as if a had an older app: b sees a, and its next hello reaches a.
+        b.tick();
+        let b_sees = run_both(&mut a, &mut b, PATIENCE, |_| false, |_, b| sees_someone(b)).await;
+        b.tick();
+        let a_sees = run_both(&mut a, &mut b, PATIENCE, |_| false, |a, _| sees_someone(a)).await;
+        let _ = std::fs::remove_dir_all(a_folder);
+        let _ = std::fs::remove_dir_all(b_folder);
+        assert!(b_sees && a_sees, "b sees a: {b_sees}, a sees b: {a_sees}");
+    }
 }
