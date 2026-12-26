@@ -38,6 +38,8 @@ const RENDEZVOUS_INTERVAL: Duration = Duration::from_secs(15);
 /// How long a direct connection must have lasted before we drop the relayed one. Closing right
 /// away can leave the other side, which may not have the direct one yet, with no connection at all.
 const RELAY_GRACE: Duration = Duration::from_secs(5);
+/// Two connections to a friend this close in time are both of us dialing at once, not a restart.
+const DIAL_GRACE: Duration = Duration::from_secs(2);
 /// How long after an arrival in a room we keep saying hello (on each rendezvous tick). A friend
 /// whose only hello was lost would otherwise stay invisible until someone restarts; repeating it
 /// forever would eat the relay circuit's 1 MiB.
@@ -45,6 +47,11 @@ const HELLO_REPEAT_FOR: Duration = Duration::from_secs(120);
 /// Once `HELLO_REPEAT_FOR` is over, a connected friend we still do not see in a room is told about
 /// our rooms only on every so many ticks (2 minutes): they are most likely in another room.
 const SLOW_ANNOUNCE_TICKS: u32 = 8;
+/// Right after we connect to a friend or enter a room, a friend we do not see there is asked again
+/// this often, instead of on the next rendezvous tick: the first messages do get lost now and then,
+/// and up to 15 s alone in a room looks like a bug.
+const QUICK_ANNOUNCE_INTERVAL: Duration = Duration::from_secs(1);
+const QUICK_ANNOUNCE_FOR: Duration = Duration::from_secs(15);
 
 pub struct Config {
     pub nick: String,
@@ -176,6 +183,7 @@ impl Worker {
     async fn run(mut self, mut commands: UnboundedReceiver<Command>) {
         // The first tick fires immediately, which connects us to the server.
         let mut timer = tokio::time::interval(RENDEZVOUS_INTERVAL);
+        let mut quick_timer = tokio::time::interval(QUICK_ANNOUNCE_INTERVAL);
         loop {
             // Waits for whatever happens first: a command, a network event or the timer.
             tokio::select! {
@@ -185,6 +193,7 @@ impl Worker {
                 },
                 event = self.swarm.select_next_some() => self.handle_event(event),
                 _ = timer.tick() => self.tick(),
+                _ = quick_timer.tick() => self.announce_to_missing(QUICK_ANNOUNCE_FOR, false),
             }
         }
     }
@@ -195,7 +204,8 @@ impl Worker {
         self.dial_known_peers();
         self.refresh_rendezvous();
         self.search_dht();
-        self.announce_to_missing();
+        let slow_tick = self.ticks.is_multiple_of(SLOW_ANNOUNCE_TICKS);
+        self.announce_to_missing(HELLO_REPEAT_FOR, slow_tick);
         self.repeat_hellos();
     }
 
@@ -289,11 +299,11 @@ impl Worker {
             }));
     }
 
-    /// Announces our rooms to the friends we are connected to but do not see in one of them: on
-    /// each tick for a while, then rarely, since they may simply not be in that room.
-    fn announce_to_missing(&mut self) {
-        let slow_tick = self.ticks.is_multiple_of(SLOW_ANNOUNCE_TICKS);
-        let recent = |at: Instant| at.elapsed() < HELLO_REPEAT_FOR;
+    /// Announces our rooms to the friends we are connected to but do not see in one of them, if the
+    /// connection or the last arrival in the room is newer than `window`, or to all of them with
+    /// `always`. Not all the time, since they may simply not be in that room.
+    fn announce_to_missing(&mut self, window: Duration, always: bool) {
+        let recent = |at: Instant| at.elapsed() < window;
         let missing: HashSet<PeerId> = self
             .links
             .values()
@@ -302,7 +312,7 @@ impl Worker {
                 self.rooms.iter().any(|room| {
                     room.active
                         && !room.nicks.contains_key(&link.peer)
-                        && (slow_tick || recent(link.since) || room.arrival.is_some_and(recent))
+                        && (always || recent(link.since) || room.arrival.is_some_and(recent))
                 })
             })
             .map(|link| link.peer)
@@ -595,12 +605,14 @@ impl Worker {
             nick: message.nick,
         };
         if is_new {
-            // They may not see us yet, even if they have been here for long: repeat our hello.
+            // They may not see us yet, even if they have been here for long: say hello now, and
+            // again on the next ticks.
             room.arrival = Some(Instant::now());
             self.emit(Event::FriendJoined {
                 room: name.clone(),
                 friend: from.clone(),
             });
+            let _ = self.publish(index, Content::Hello);
         }
         match message.content {
             Content::Text(text) => self.emit(Event::Message {
@@ -1028,6 +1040,29 @@ impl Worker {
         }
     }
 
+    /// A friend just connected to us (`relayed` or not) although we thought we were connected. Apps
+    /// only dial friends they have no connection to, so theirs is gone: they restarted, and QUIC
+    /// takes about 10 s to notice. Until then gossipsub would share the messages to them between
+    /// both connections and lose those given to the dead one.
+    ///
+    /// Two cases are not that: a hole punch opens a direct connection beside the relayed one, and
+    /// two friends may dial each other at the same moment (hence the grace time).
+    fn drop_dead_links(&mut self, peer: PeerId, relayed: bool) {
+        let dead: Vec<ConnectionId> = self
+            .links
+            .iter()
+            .filter(|(_, link)| {
+                link.peer == peer
+                    && link.since.elapsed() >= DIAL_GRACE
+                    && (relayed || !link.relayed)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in dead {
+            self.swarm.close_connection(id);
+        }
+    }
+
     fn handle_event(&mut self, event: SwarmEvent<ClientBehaviourEvent>) {
         match event {
             SwarmEvent::NewListenAddr { address, .. } => {
@@ -1089,6 +1124,9 @@ impl Worker {
                     relayed: endpoint.is_relayed(),
                     since: Instant::now(),
                 };
+                if endpoint.is_listener() {
+                    self.drop_dead_links(peer_id, endpoint.is_relayed());
+                }
                 let another = self.links.values().any(|link| link.peer == peer_id);
                 self.links.insert(connection_id, link);
                 if another && !self.is_server(&peer_id) {
@@ -1408,19 +1446,50 @@ mod tests {
         true
     }
 
+    async fn local_address(worker: &mut Worker) -> Multiaddr {
+        loop {
+            if let SwarmEvent::NewListenAddr { address, .. } = worker.swarm.select_next_some().await
+                && is_loopback(&address)
+            {
+                return address;
+            }
+        }
+    }
+
+    /// A friend whose app was closed and opened again comes back while we still hold the old
+    /// connection, which would swallow part of what we send them.
+    #[tokio::test]
+    async fn a_friend_who_restarts_replaces_the_dead_connection() {
+        let invite = Invite::generate(None).unwrap();
+        let (mut a, _a_events, a_folder) = worker("c", &invite, None);
+        let address = local_address(&mut a).await;
+        let (mut before, _before_events, b_folder) = worker("d", &invite, Some(address.clone()));
+        let both = |a: &Worker, b: &Worker| sees_someone(a) && sees_someone(b);
+        assert!(run_both(&mut a, &mut before, PATIENCE, |_| false, both).await);
+        tokio::time::sleep(DIAL_GRACE).await;
+
+        // `before` is never run again, like a killed app, but does not say goodbye either.
+        let old: Vec<ConnectionId> = a.links.keys().copied().collect();
+        // The same profile folder, so the same identity.
+        let (mut after, _after_events, _) = worker("d", &invite, Some(address));
+        let replaced = |a: &Worker, b: &Worker| {
+            sees_someone(b) && !a.links.is_empty() && old.iter().all(|id| !a.links.contains_key(id))
+        };
+        // Well under the time QUIC takes to give up on the old one.
+        let quick = Duration::from_secs(5);
+        let done = run_both(&mut a, &mut after, quick, |_| false, replaced).await;
+        let _ = std::fs::remove_dir_all(a_folder);
+        let _ = std::fs::remove_dir_all(b_folder);
+        assert!(done, "the old connection is still there");
+    }
+
     /// Two friends connected for long, whose first subscriptions and hellos were all lost, used to
     /// stay invisible to each other until one left the room and came back.
     #[tokio::test]
     async fn friends_whose_first_messages_were_lost_still_meet() {
         let invite = Invite::generate(None).unwrap();
         let (mut a, _a_events, a_folder) = worker("a", &invite, None);
-        let address = loop {
-            if let SwarmEvent::NewListenAddr { address, .. } = a.swarm.select_next_some().await
-                && is_loopback(&address)
-            {
-                break address;
-            }
-        };
+        let address = local_address(&mut a).await;
         let (mut b, _b_events, b_folder) = worker("b", &invite, Some(address));
 
         let gossip = |event: &SwarmEvent<ClientBehaviourEvent>| {

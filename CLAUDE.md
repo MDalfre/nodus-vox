@@ -203,8 +203,14 @@ No ports/traits: the two enums are the contract. `core/mod.rs` lists all an adap
   addresses dialed at once, relayed connection replaced), that peer never sends us anything and we
   do not see them, however many hellos we send. `announce_rooms` repeats it: when a connection to a
   friend is added or closed while another remains, and on ticks for connected friends we do not see
-  in a room (each tick for 2 minutes, then every 2 minutes). The friend answers with a hello, even
-  in older apps.
+  in a room (every second for 15 s, each tick for 2 minutes, then every 2 minutes). The friend
+  answers with a hello, even in older apps. Whoever sees a friend for the first time also says hello
+  at once.
+- A friend who closes and reopens the app comes back while we still hold their old connection (QUIC
+  takes about 10 s to give up on it), and gossipsub shares one send queue between both: part of what
+  we send is lost. `drop_dead_links` closes the old one when a friend we thought connected dials us
+  again (apps only dial who they are not connected to). Measured on one PC, reopening every few
+  seconds: 6 of 35 entries took 7-12 s to show someone before, 0 of 54 after.
 - One identity per profile: two instances on the same PC need different `--profile` and `--port`.
 - A server started with `--name` sends it in identify's agent version
   (`nodus-vox-server/0.1.0; name=Global SP #1`); `network::server_name` reads it (cleaned, up to 32
