@@ -1,13 +1,15 @@
 // Screen sharing over WebRTC (built into WebView2). The room only carries the handshake: the video
 // goes straight from the sharer to each viewer, never through the NodusVox server.
 //
-// A share is either the usual one (WebRTC encodes the screen once per viewer) or the beta one
-// (`encodeOnce.ts`: encoded once, the same frames sent to everyone over a data channel; the screen's
-// sound still goes as a usual WebRTC audio track, which costs little per viewer). A viewer
-// gets the beta way only if they ask for it in `watch`; older apps, and windows that cannot decode
-// it, get the usual video from the same capture.
+// The screen is encoded once and the same frames go to everyone over a data channel
+// (`encodeOnce.ts`); its sound goes as a usual WebRTC audio track, which costs little per viewer.
+//
+// The fallback is a usual WebRTC video, encoded once per viewer from the same capture. It is used
+// for a viewer who does not ask for the first way in `watch` (an older app, a window that cannot
+// decode it, or one that got no picture), for everyone if our encoder fails, and when the sharer
+// picks it by hand. In the signals the first way is called `beta`, its name when it was a test.
 
-import { canSendBeta, canWatchBeta, CHANNEL, FrameDecoder, FrameEncoder, ViewerFeed } from "./encodeOnce";
+import { canDecodeOnce, canEncodeOnce, CHANNEL, FrameDecoder, FrameEncoder, ViewerFeed } from "./encodeOnce";
 import {
   addCandidate,
   addWaitingCandidates,
@@ -21,14 +23,18 @@ import {
   trickleLate,
   watchAttempts,
 } from "./rtc";
+import { RECONNECT_MS } from "./sounds";
 
 /**
  * The sharer announces it is `live`; a viewer asks to `watch`; then they exchange `offer` and
  * `answer`. Nothing is uploaded until someone watches. `share` tells an old session from the current.
  */
 type Signal =
-  /** `beta`: shared the beta way (on `live`), or able to watch it so (on `watch`). */
-  | { kind: "live" | "watch"; share: string; beta?: boolean }
+  /**
+   * `beta`: encoded once (on `live`), or able to watch it so (on `watch`). `replaces`: the same
+   * screen as that share, started again the fallback way; who was watching goes on.
+   */
+  | { kind: "live" | "watch"; share: string; beta?: boolean; replaces?: string }
   | { kind: "leave" | "stop"; share: string }
   | { kind: "offer" | "answer"; share: string; sdp: string }
   /** An address found after the offer or answer went out. */
@@ -61,15 +67,11 @@ export type Screen = {
   name: string;
   status: "offered" | "connecting" | "watching";
   media?: MediaStream;
-  /** Shared, and watched, the beta way. */
-  beta: boolean;
 };
 
 export type ShareState = {
   /** Room we are sharing our screen with, if any. */
   sharing?: string;
-  /** Our share is the beta one. */
-  beta?: boolean;
   viewers: number;
   screens: Screen[];
 };
@@ -77,6 +79,8 @@ export type ShareState = {
 export const idle: ShareState = { viewers: 0, screens: [] };
 
 const MAX_BITRATE = 4_000_000;
+/** Connected for this long and still no picture: ask for the fallback. */
+const NO_PICTURE_MS = 8_000;
 
 type Outgoing = {
   room: string;
@@ -86,8 +90,10 @@ type Outgoing = {
   audience: Set<string>;
   /** One connection per friend watching. */
   viewers: Map<string, RTCPeerConnection>;
-  /** Only for a beta share: the one encoder, started with the first beta viewer. */
-  beta?: { encoder?: FrameEncoder; feeds: Map<string, ViewerFeed> };
+  /** When each friend who watched left (`Infinity` while watching), to tell a reconnection. */
+  seen: Map<string, number>;
+  /** Unless it is the fallback: the one encoder, started with the first viewer who can decode it. */
+  once?: { encoder?: FrameEncoder; feeds: Map<string, ViewerFeed> };
 };
 type Incoming = {
   room: string;
@@ -95,12 +101,12 @@ type Incoming = {
   name: string;
   /** We asked to watch. */
   wanted: boolean;
-  /** Shared the beta way, and this window can watch it so. */
-  beta: boolean;
+  /** Encoded once, and this window can decode it. */
+  once: boolean;
   pc?: RTCPeerConnection;
   media?: MediaStream;
   decoder?: FrameDecoder;
-  /** Beta only: the decoded screen and its sound, joined into `media` once the screen shows. */
+  /** Encoded once only: the decoded screen and its sound, joined into `media` once the screen shows. */
   video?: MediaStreamTrack;
   audio?: MediaStreamTrack;
 };
@@ -121,6 +127,8 @@ export class ScreenShare {
     private changed: (state: ShareState) => void,
     private report: ReportError,
     private log: Log,
+    /** A friend started watching our screen. */
+    private viewerJoined: () => void = () => {},
   ) {}
 
   /** The screen we are capturing, while we share. */
@@ -128,8 +136,11 @@ export class ScreenShare {
     return this.outgoing?.media.getVideoTracks()[0];
   }
 
-  /** Opens the system picker and tells everyone in `friends` that we are live. */
-  async start(room: string, friends: string[], beta = false) {
+  /**
+   * Opens the system picker and tells everyone in `friends` that we are live. `compatible`: use
+   * the fallback from the start.
+   */
+  async start(room: string, friends: string[], compatible = false) {
     // One picker at a time: a second click must not start a second capture.
     if (this.picking) return;
     this.stop();
@@ -154,8 +165,8 @@ export class ScreenShare {
     if (this.picking !== picking) return media.getTracks().forEach((track) => track.stop());
     this.picking = undefined;
     const share = crypto.randomUUID();
-    this.outgoing = { room, share, media, audience: new Set(), viewers: new Map() };
-    if (beta && canSendBeta()) this.outgoing.beta = { feeds: new Map() };
+    this.outgoing = { room, share, media, audience: new Set(), viewers: new Map(), seen: new Map() };
+    if (!compatible && canEncodeOnce()) this.outgoing.once = { feeds: new Map() };
     // The system's own "stop sharing" button.
     media.getVideoTracks()[0].onended = () => this.stop();
     friends.forEach((id) => this.announce(id));
@@ -168,8 +179,8 @@ export class ScreenShare {
     this.outgoing = undefined;
     out.media.getTracks().forEach((track) => track.stop());
     out.viewers.forEach((pc) => pc.close());
-    out.beta?.feeds.forEach((feed) => feed.close());
-    out.beta?.encoder?.stop();
+    out.once?.feeds.forEach((feed) => feed.close());
+    out.once?.encoder?.stop();
     out.audience.forEach((id) => this.signal(out.room, id, { kind: "stop", share: out.share }));
     this.publish();
   }
@@ -178,7 +189,7 @@ export class ScreenShare {
     const incoming = this.incoming.get(id);
     if (!incoming) return;
     incoming.wanted = true;
-    this.signal(incoming.room, id, { kind: "watch", share: incoming.share, beta: incoming.beta });
+    this.signal(incoming.room, id, { kind: "watch", share: incoming.share, beta: incoming.once });
     this.publish();
   }
 
@@ -224,17 +235,19 @@ export class ScreenShare {
       const current = incoming?.share === signal.share ? incoming : undefined;
       const mine = this.outgoing?.share === signal.share ? this.outgoing : undefined;
       switch (signal.kind) {
-        case "live":
+        case "live": {
           if (current) return;
+          const goOn = incoming?.wanted && incoming.share === signal.replaces;
           this.forget(from);
           this.incoming.set(from, {
             room,
             share: signal.share,
             name,
             wanted: false,
-            beta: signal.beta === true && canWatchBeta(),
+            once: signal.beta === true && canDecodeOnce(),
           });
-          return this.publish();
+          return goOn ? this.watch(from) : this.publish();
+        }
         case "stop":
           if (current) this.forget(from);
           return;
@@ -261,21 +274,21 @@ export class ScreenShare {
     }
   }
 
-  private announce(id: string) {
+  private announce(id: string, replaces?: string) {
     const out = this.outgoing;
     if (!out) return;
     out.audience.add(id);
-    this.signal(out.room, id, { kind: "live", share: out.share, beta: !!out.beta });
+    this.signal(out.room, id, { kind: "live", share: out.share, beta: !!out.once, replaces });
   }
 
-  /** Sharer side: a new connection for one viewer. `beta`: the viewer can watch the beta way. */
-  private async offer(id: string, beta: boolean) {
+  /** Sharer side: a new connection for one viewer. `once`: the viewer can decode what is encoded once. */
+  private async offer(id: string, once: boolean) {
     const out = this.outgoing;
     if (!out) return;
     const pc = new RTCPeerConnection(ICE);
     watchAttempts(pc);
     out.viewers.set(id, pc);
-    if (out.beta && beta) {
+    if (out.once && once) {
       this.feed(out, id, pc);
       for (const track of out.media.getAudioTracks())
         pc.addTransceiver(track, { direction: "sendonly", streams: [out.media] });
@@ -292,7 +305,10 @@ export class ScreenShare {
         this.fail(
           "Could not open a direct video connection to a friend. Details in Settings > Network log.",
         );
-      } else this.publish();
+      } else {
+        if (pc.connectionState === "connected") this.arrived(out, id);
+        this.publish();
+      }
     };
     await pc.setLocalDescription(await pc.createOffer());
     await candidates(pc);
@@ -301,6 +317,29 @@ export class ScreenShare {
     trickleLate(pc, (candidate) =>
       this.signal(out.room, id, { kind: "candidate", share: out.share, candidate }),
     );
+    this.publish();
+  }
+
+  /** Sharer side: a friend is watching. Coming back after a short break is not news. */
+  private arrived(out: Outgoing, id: string) {
+    const left = out.seen.get(id) ?? -Infinity;
+    out.seen.set(id, Infinity);
+    if (performance.now() - left >= RECONNECT_MS) this.viewerJoined();
+  }
+
+  /**
+   * Sharer side: encoding once failed, so everyone gets the usual video. It is a new share to them;
+   * apps older than 0.5.2 do not know `replaces` and show the LIVE card again.
+   */
+  private fallBack(out: Outgoing, error: unknown) {
+    if (this.outgoing !== out || !out.once) return;
+    this.log(`Screen share: encoding once failed, using the fallback: ${error}`);
+    const old = out.share;
+    [...out.viewers.keys()].forEach((id) => this.dropViewer(id));
+    out.once.encoder?.stop();
+    out.once = undefined;
+    out.share = crypto.randomUUID();
+    out.audience.forEach((id) => this.announce(id, old));
     this.publish();
   }
 
@@ -318,24 +357,24 @@ export class ScreenShare {
     }
   }
 
-  /** Sharer side, beta: a data channel for this viewer, fed by the one encoder. */
+  /** Sharer side: a data channel for this viewer, fed by the one encoder. */
   private feed(out: Outgoing, id: string, pc: RTCPeerConnection) {
-    const beta = out.beta!;
+    const once = out.once!;
     const channel = pc.createDataChannel("screen", CHANNEL);
-    if (!beta.encoder) {
+    if (!once.encoder) {
       const [track] = out.media.getVideoTracks();
       track.contentHint = "motion";
-      beta.encoder = new FrameEncoder(
+      once.encoder = new FrameEncoder(
         track,
-        (frame) => beta.feeds.forEach((feed) => feed.push(frame)),
-        (codec) => beta.feeds.forEach((feed) => feed.configure(codec)),
+        (frame) => once.feeds.forEach((feed) => feed.push(frame)),
+        (codec) => once.feeds.forEach((feed) => feed.configure(codec)),
         this.log,
-        (e) => this.fail(`Beta screen sharing stopped: ${e}`, e),
+        (e) => this.fallBack(out, e),
       );
     }
-    const encoder = beta.encoder;
-    beta.feeds.get(id)?.close();
-    beta.feeds.set(id, new ViewerFeed(channel, () => encoder.codec, () => encoder.requestKeyFrame()));
+    const encoder = once.encoder;
+    once.feeds.get(id)?.close();
+    once.feeds.set(id, new ViewerFeed(channel, () => encoder.codec, () => encoder.requestKeyFrame()));
   }
 
   /** Viewer side. */
@@ -346,7 +385,8 @@ export class ScreenShare {
     watchAttempts(pc);
     incoming.pc = pc;
     pc.ontrack = (event) => {
-      if (incoming.beta) {
+      if (incoming.pc !== pc) return;
+      if (incoming.once) {
         incoming.audio = event.track;
         return this.join(incoming);
       }
@@ -354,7 +394,7 @@ export class ScreenShare {
       this.publish();
     };
     pc.ondatachannel = ({ channel }) => {
-      if (!incoming.beta || incoming.pc !== pc) return channel.close();
+      if (!incoming.once || incoming.pc !== pc) return channel.close();
       incoming.decoder?.close();
       incoming.decoder = new FrameDecoder(
         channel,
@@ -363,10 +403,16 @@ export class ScreenShare {
           incoming.video = media.getVideoTracks()[0];
           this.join(incoming);
         },
-        (e) => this.fail(`Beta screen from ${incoming.name} stopped: ${e}`, e),
+        (e) => this.askFallback(from, incoming, pc, String(e)),
       );
     };
+    let waiting: ReturnType<typeof setTimeout> | undefined;
     pc.onconnectionstatechange = async () => {
+      if (pc.connectionState === "connected" && incoming.once) {
+        waiting ??= setTimeout(() => {
+          if (!incoming.video) this.askFallback(from, incoming, pc, "no picture");
+        }, NO_PICTURE_MS);
+      }
       if (pc.connectionState === "failed") {
         this.log(`Video from ${incoming.name} failed: ${await describeFailure(pc)}`);
         this.disconnect(incoming);
@@ -390,8 +436,18 @@ export class ScreenShare {
     );
   }
 
+  /** Viewer side: what is encoded once does not work here, so ask for the usual video. */
+  private askFallback(from: string, incoming: Incoming, pc: RTCPeerConnection, reason: string) {
+    // Another connection took its place, or we stopped watching.
+    if (incoming.pc !== pc || !incoming.once) return;
+    this.log(`Video from ${incoming.name}: ${reason}, asking for the fallback.`);
+    this.disconnect(incoming);
+    incoming.once = false;
+    this.watch(from);
+  }
+
   /**
-   * Beta viewer: shows the screen, with its sound if that arrived. A new stream each time, so that
+   * Viewer of a screen encoded once: shows the screen, with its sound if that arrived. A new stream each time, so that
    * the video element picks up a sound that came after the picture.
    */
   private join(incoming: Incoming) {
@@ -407,16 +463,17 @@ export class ScreenShare {
   private dropViewer(id: string) {
     const out = this.outgoing;
     out?.viewers.get(id)?.close();
-    const beta = out?.beta;
-    if (beta?.feeds.has(id)) {
-      beta.feeds.get(id)!.close();
-      beta.feeds.delete(id);
+    const once = out?.once;
+    if (once?.feeds.has(id)) {
+      once.feeds.get(id)!.close();
+      once.feeds.delete(id);
       // Nobody left to encode for.
-      if (beta.feeds.size === 0) {
-        beta.encoder?.stop();
-        beta.encoder = undefined;
+      if (once.feeds.size === 0) {
+        once.encoder?.stop();
+        once.encoder = undefined;
       }
     }
+    if (out?.seen.has(id)) out.seen.set(id, performance.now());
     if (out?.viewers.delete(id)) this.publish();
   }
 
@@ -446,14 +503,12 @@ export class ScreenShare {
     const viewers = [...(this.outgoing?.viewers.values() ?? [])];
     this.changed({
       sharing: this.outgoing?.room,
-      beta: !!this.outgoing?.beta,
       viewers: viewers.filter((pc) => pc.connectionState === "connected").length,
-      screens: [...this.incoming].map(([id, { room, name, wanted, media, beta }]) => ({
+      screens: [...this.incoming].map(([id, { room, name, wanted, media }]) => ({
         id,
         room,
         name,
         media,
-        beta,
         status: media ? "watching" : wanted ? "connecting" : "offered",
       })),
     });

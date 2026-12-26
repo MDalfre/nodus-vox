@@ -1,4 +1,4 @@
-// The beta way to share a screen: encode it ONCE (H.264, on the graphics card when there is one)
+// How a screen is shared: encode it ONCE (H.264, on the graphics card when there is one)
 // and send the same frames to every viewer over a WebRTC data channel. The frames come in temporal
 // layers (0, 2, 1, 2, 0, ...): a frame only refers to frames of its own layer or a lower one, so the
 // sender can leave the upper layers out for a friend whose connection is backing up. Everyone gets
@@ -32,14 +32,20 @@ const HEADER = 24;
 const VERSION = 1;
 /** A frame still incomplete after this is given up. */
 const FRAME_TIMEOUT_MS = 300;
+/** With no new frame for this long the screen is not changing: the last one is used again. */
+const STILL_MS = 200;
+/** On a still screen the viewer shows the last frame again this often. */
+const SHOW_AGAIN_MS = 500;
+/** This many decoder errors with no picture in between: this window cannot decode the video. */
+const MAX_DECODER_ERRORS = 5;
 
-/** Whether this window can share in the beta way. */
-export function canSendBeta() {
+/** Whether this window can share this way. */
+export function canEncodeOnce() {
   return typeof VideoEncoder !== "undefined" && typeof MediaStreamTrackProcessor !== "undefined";
 }
 
-/** Whether this window can watch a beta share. */
-export function canWatchBeta() {
+/** Whether this window can watch a screen shared this way. */
+export function canDecodeOnce() {
   return typeof VideoDecoder !== "undefined" && typeof MediaStreamTrackGenerator !== "undefined";
 }
 
@@ -288,6 +294,12 @@ export class FrameEncoder {
   private keyWanted = true;
   private keyAskedAt = 0;
   private stopped = false;
+  /** The screen as it is now, for a key frame while it does not change. */
+  private latest?: VideoFrame;
+  private latestAt = 0;
+  /** Number of the last key frame, to know if anything came after it. */
+  private keySeq = 0;
+  private timer: ReturnType<typeof setInterval>;
   codec = CODEC;
 
   constructor(
@@ -298,6 +310,7 @@ export class FrameEncoder {
     private fail: (error: unknown) => void,
   ) {
     this.reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
+    this.timer = setInterval(() => void this.refresh(), STILL_MS);
     void this.run();
   }
 
@@ -311,6 +324,9 @@ export class FrameEncoder {
 
   stop() {
     this.stopped = true;
+    clearInterval(this.timer);
+    this.latest?.close();
+    this.latest = undefined;
     void this.reader.cancel().catch(() => {});
     if (this.encoder?.state !== "closed") this.encoder?.close();
   }
@@ -320,6 +336,9 @@ export class FrameEncoder {
       for (;;) {
         const { value: frame, done } = await this.reader.read();
         if (done || this.stopped) return frame?.close();
+        this.latest?.close();
+        this.latest = frame.clone();
+        this.latestAt = performance.now();
         try {
           await this.encode(frame);
         } finally {
@@ -328,6 +347,27 @@ export class FrameEncoder {
       }
     } catch (e) {
       if (!this.stopped) this.fail(e);
+    }
+  }
+
+  /**
+   * A screen that does not change gives no new frames, so a friend who starts watching, or who lost
+   * the last change, would wait for the next one: sends the screen as it is again, as a key frame.
+   */
+  private async refresh() {
+    const now = performance.now();
+    const outdated = this.seq !== this.keySeq && now - this.lastKey > KEY_EVERY_MS;
+    if (!this.latest || now - this.latestAt < STILL_MS || !(this.keyWanted || outdated)) return;
+    // Time goes on for the encoder, in microseconds.
+    const timestamp = this.latest.timestamp + Math.round((now - this.latestAt) * 1000);
+    let frame: VideoFrame | undefined;
+    try {
+      frame = new VideoFrame(this.latest, { timestamp });
+      await this.encode(frame);
+    } catch (e) {
+      if (!this.stopped) this.fail(e);
+    } finally {
+      frame?.close();
     }
   }
 
@@ -378,7 +418,7 @@ export class FrameEncoder {
       this.encoder.configure(config);
       this.keyWanted = true;
       this.onConfig(this.codec);
-      this.log(`Beta share: encoding ${width}x${height} once with H.264 (${label}).`);
+      this.log(`Screen share: encoding ${width}x${height} once with H.264 (${label}).`);
       return;
     }
     throw new Error(`no H.264 encoder for ${width}x${height}`);
@@ -390,7 +430,10 @@ export class FrameEncoder {
     const layer = Math.min(2, metadata?.svc?.temporalLayerId ?? 0);
     // Layer 0 refers to the last layer 0, layer 1 too, layer 2 to the nearest lower one.
     const ref = key ? seq : layer === 2 ? Math.max(this.lastOf[0], this.lastOf[1]) : this.lastOf[0];
-    if (key) this.lastOf = [seq, seq, seq];
+    if (key) {
+      this.lastOf = [seq, seq, seq];
+      this.keySeq = seq;
+    }
     else this.lastOf[layer] = seq;
     const data = new Uint8Array(chunk.byteLength);
     chunk.copyTo(data);
@@ -408,6 +451,11 @@ export class FrameDecoder {
   private timer: ReturnType<typeof setInterval>;
   private keyAskedAt = 0;
   private codec = "";
+  /** In a row, with no picture in between. */
+  private errors = 0;
+  /** The last frame shown, and when. */
+  private latest?: VideoFrame;
+  private latestAt = 0;
   /** The friend's screen, once its first frame was shown. */
   media?: MediaStream;
 
@@ -421,7 +469,10 @@ export class FrameDecoder {
       (frame) => this.decode(frame),
       () => this.askKey(),
     );
-    this.timer = setInterval(() => this.assembler.tick(), 100);
+    this.timer = setInterval(() => {
+      this.assembler.tick();
+      this.showAgain();
+    }, 100);
     channel.onmessage = (event) => {
       if (typeof event.data === "string") this.control(event.data);
       else this.assembler.piece(event.data as ArrayBuffer);
@@ -432,6 +483,8 @@ export class FrameDecoder {
     clearInterval(this.timer);
     this.channel.close();
     if (this.decoder?.state !== "closed") this.decoder?.close();
+    this.latest?.close();
+    this.latest = undefined;
     this.generator.stop();
   }
 
@@ -453,7 +506,8 @@ export class FrameDecoder {
       output: (frame) => this.show(frame),
       error: (e) => {
         // A bad frame: start again from the next key frame.
-        console.warn("beta share decoder:", e);
+        console.warn("screen decoder:", e);
+        if (++this.errors >= MAX_DECODER_ERRORS) return this.fail(e);
         this.newDecoder();
         this.askKey();
       },
@@ -475,23 +529,45 @@ export class FrameDecoder {
         }),
       );
     } catch (e) {
-      console.warn("beta share decode:", e);
+      console.warn("screen decode:", e);
       this.askKey();
     }
   }
 
   /** Shows a decoded frame, unless the previous one is still being shown: newest wins. */
   private show(frame: VideoFrame) {
+    this.errors = 0;
     if (this.writing) return frame.close();
-    this.writing = true;
-    this.writer
-      .write(frame)
-      .catch((e) => this.fail(e))
-      .finally(() => (this.writing = false));
+    this.latest?.close();
+    this.latest = frame.clone();
+    this.write(frame);
     if (!this.media) {
       this.media = new MediaStream([this.generator]);
       this.onFirstFrame(this.media);
     }
+  }
+
+  /**
+   * A video element only shows frames that arrive after it exists. On a screen that does not change
+   * the only one may have come before, so it is shown again every so often.
+   */
+  private showAgain() {
+    const passed = performance.now() - this.latestAt;
+    if (!this.latest || this.writing || passed < SHOW_AGAIN_MS) return;
+    const timestamp = this.latest.timestamp + Math.round(passed * 1000);
+    const again = new VideoFrame(this.latest, { timestamp });
+    this.latest.close();
+    this.latest = again.clone();
+    this.write(again);
+  }
+
+  private write(frame: VideoFrame) {
+    this.writing = true;
+    this.latestAt = performance.now();
+    this.writer
+      .write(frame)
+      .catch((e) => this.fail(e))
+      .finally(() => (this.writing = false));
   }
 
   private askKey() {

@@ -6,6 +6,7 @@ import { RoomChoice } from "./RoomForm";
 import { LAST_ROOM_KEY, Saved, Setup } from "./Setup";
 import { silent, Voice } from "./voice";
 import { idle, ScreenShare } from "./share";
+import { Arrivals, play } from "./sounds";
 import { Action, initialState, NodeEvent, reducer } from "./state";
 import { errorToast } from "./errors";
 import { prepareImage } from "./image";
@@ -57,6 +58,8 @@ export default function App() {
   const toasts = useToastList();
   const { push } = toasts;
   const [share, setShare] = useState(idle);
+  /** Plays a sound, unless we are deafened. Used by listeners that are set up once. */
+  const ring = useRef<typeof play>(play);
   const [screens] = useState(
     () =>
       new ScreenShare(
@@ -64,8 +67,10 @@ export default function App() {
         setShare,
         (text, e) => push(errorToast("Screen", text, e)),
         (text) => dispatch({ type: "log", text }),
+        () => ring.current("viewer"),
       ),
   );
+  const [arrivals] = useState(() => new Arrivals());
   const [net, setNet] = useState<NetInfo>();
   const [checkingNet, setCheckingNet] = useState(false);
   // Read inside the event listener, which is set up once.
@@ -83,15 +88,21 @@ export default function App() {
       ),
   );
 
+  ring.current = (sound) => {
+    if (!voiceState.deafened) play(sound);
+  };
+
   useEffect(() => {
     const unlisten = listen<NodeEvent>("node-event", ({ payload }) => {
       if (payload.type === "friendJoined") {
+        if (arrivals.joined(payload.room, payload.id, performance.now())) ring.current("friend");
         if (sentNet.current)
           void sendSignal(payload.room, payload.id, netSignal(sentNet.current)).catch(() => {});
         screens.friendJoined(payload.room, payload.id);
         voice.friendJoined(payload.room, payload.id);
       }
       if (payload.type === "friendLeft") {
+        arrivals.friendLeft(payload.room, payload.id, performance.now());
         screens.friendLeft(payload.room, payload.id);
         voice.friendLeft(payload.room, payload.id);
       }
@@ -114,7 +125,7 @@ export default function App() {
         setSaved({ nick: "", rooms: [] });
       });
     return () => void unlisten.then((stop) => stop());
-  }, [screens, voice, dispatch]);
+  }, [screens, voice, arrivals, dispatch]);
 
   /** Tests our connection and tells every friend online if it changed. */
   const checkNet = useCallback(async () => {
@@ -162,8 +173,11 @@ export default function App() {
   }, [state.current]);
 
   useEffect(() => {
-    if (online) void invoke("set_active", { rooms: activeKey ? activeKey.split("\n") : [] });
-  }, [online, activeKey]);
+    if (!online) return;
+    const rooms = activeKey ? activeKey.split("\n") : [];
+    arrivals.setRooms(rooms, performance.now());
+    void invoke("set_active", { rooms });
+  }, [online, activeKey, arrivals]);
 
   // While we share, friends in the channel get a small picture of the screen for their live card.
   useEffect(() => {
@@ -261,7 +275,7 @@ export default function App() {
         onCheckNet={() => void checkNet()}
         onWatch={(id) => screens.watch(id)}
         onStopWatching={(id) => screens.stopWatching(id)}
-        onShare={(room, friends, beta) => screens.start(room, friends, beta)}
+        onShare={(room, friends, compatible) => screens.start(room, friends, compatible)}
         onStopSharing={() => screens.stop()}
         onSelect={(room) => dispatch({ type: "select", room })}
         onSay={async (room, text) => {

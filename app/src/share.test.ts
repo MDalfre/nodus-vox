@@ -62,3 +62,27 @@ test("signals it does not understand are ignored", async () => {
     await share.receive("a", "ana", "Ana", data);
   expect(report).not.toHaveBeenCalled();
 });
+
+test("a share that replaces the one being watched goes on by itself", async () => {
+  const sent: { kind: string; share: string }[] = [];
+  const share = new ScreenShare(
+    async (_room, _to, data) => void sent.push(JSON.parse(data)),
+    () => {},
+    () => {},
+    () => {},
+  );
+  const live = (id: string, replaces?: string) =>
+    share.receive("a", "ana", "Ana", JSON.stringify({ kind: "live", share: id, replaces }));
+
+  await live("one");
+  await live("two", "one");
+  expect(sent).toEqual([]); // not watching: nothing starts by itself
+  share.watch("ana");
+  await live("three", "two");
+  await live("four");
+
+  expect(sent.map(({ kind, share }) => [kind, share])).toEqual([
+    ["watch", "two"],
+    ["watch", "three"],
+  ]);
+});

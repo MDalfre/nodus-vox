@@ -39,7 +39,7 @@ No accounts. No company in the middle listening. Just you and your friends.
 | 🔒 **Private by default** | Each channel has its own secret key. Only people with the invite can read it, and the meeting point only ever sees scrambled data. |
 | 🪪 **No accounts** | No e-mail, no phone number, no sign-up. Your identity is a key that lives on your computer. |
 | 🎙️ **Voice that sounds good** | Opus audio with echo cancellation and RNNoise noise suppression, so the keyboard stays out of the call. |
-| 🖥️ **Share your screen** | 720p at 30 fps, with its sound if you want. Friends see a small preview of it and choose to watch; the video is only sent once someone clicks **Watch**. A **beta** mode encodes the screen once for everyone watching. |
+| 🖥️ **Share your screen** | 720p at 30 fps, with its sound if you want. Friends see a small preview of it and choose to watch; the video is only sent once someone clicks **Watch**. It is encoded only once, however many friends watch. |
 | 🖼️ **Share pictures** | Paste, drop or pick an image in the chat. It goes straight to each friend, shrunk and without the photo's location data. |
 | 🔄 **Updates itself** | New versions show up inside the app: one click to update. |
 
@@ -135,8 +135,8 @@ Next to each friend, the app shows how you are connected: **directly**, or **thr
 | --- | --- |
 | Networking | [rust-libp2p](https://github.com/libp2p/rust-libp2p) over QUIC: mDNS on the local network, a private Kademlia DHT, rendezvous, identify, circuit relay v2 and DCUtR hole punching |
 | Channels | A random 32-byte key; its hash is the meeting point. Messages are encrypted with XChaCha20-Poly1305 |
-| Voice and screen | WebRTC inside the window (Opus at 48 kbps, H.264 up to 4 Mbps), handshake carried over the encrypted channel |
-| Beta screen sharing | WebCodecs: one H.264 encode (on the graphics card when there is one) with 3 temporal layers, sent over WebRTC data channels; a friend on a slow connection gets fewer frames per second, not a blurrier picture |
+| Voice and screen | WebRTC inside the window (Opus at 48 kbps, H.264 for screens as a fallback), handshake carried over the encrypted channel |
+| Screen sharing | WebCodecs: one H.264 encode (on the graphics card when there is one) with 3 temporal layers, sent over WebRTC data channels; a friend on a slow connection gets fewer frames per second, not a blurrier picture |
 | Window | [Tauri 2](https://tauri.app) with React and TypeScript |
 | Meeting point | [nodus-vox-server](https://github.com/MDalfre/nodus-vox-server): rendezvous, identify and a deliberately tiny relay (1 MiB per circuit) |
 
@@ -171,7 +171,7 @@ Next to each friend, the app shows how you are connected: **directly**, or **thr
 - [x] Voice channels *(being tested across real networks)*
 - [x] In-app updates
 - [x] Choose a channel's meeting point, or none
-- [x] Beta screen sharing that encodes the screen once for every friend, with its sound *(being tested)*
+- [x] Screen sharing that encodes the screen once for every friend, with its sound
 - [ ] Bigger groups: let friends pass the shared screen along (a sharing tree)
 - [ ] Route voice through a third friend when two cannot connect directly
 - [x] Pictures in the chat

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Close } from "./icons";
 import { Voice, VoiceState } from "./voice";
 import { NetInfo, quality, toPeerNet, verdict } from "./netinfo";
+import { play, setSoundsOn, soundsOn } from "./sounds";
 import { AppVersion } from "./version";
 
 type Props = {
@@ -92,6 +93,7 @@ export function Settings({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const microphones = useMicrophones();
+  const [sounds, setSounds] = useState(soundsOn);
   useEffect(() => dialog.current?.showModal(), []);
 
   return (
@@ -115,6 +117,19 @@ export function Settings({
             </option>
           ))}
         </select>
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={sounds}
+          onChange={(e) => {
+            setSoundsOn(e.target.checked);
+            setSounds(e.target.checked);
+            // So that they know what it sounds like.
+            if (e.target.checked) play("friend");
+          }}
+        />
+        Play a sound when a friend enters the channel or starts watching my screen
       </label>
       <label>
         Nickname
