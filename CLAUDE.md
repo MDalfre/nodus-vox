@@ -234,13 +234,19 @@ No ports/traits: the two enums are the contract. `core/mod.rs` lists all an adap
   still be listed for up to 60 s.
 - Server relay limits: 1 h and 1 MiB per circuit (the libp2p default is 2 min / 128 KiB). Small on
   purpose, so media cannot go through the server. A closed circuit is redialed on the next tick.
+- Dials to remembered addresses and to those the server lists run side by side (`dial_found`). They
+  used to exclude each other: the remembered ones start first on every tick and take 10 s to fail, so
+  the server's list was never used and the room stayed empty until the user changed channels.
 - Clients dial direct and relayed addresses at once. After a hole punch, the relayed connection is
   closed only once the direct one is 5 s old: closing right away left one side with no connection,
   and gossipsub forgot the peer.
-- DCUtR only punches towards candidates reported by identify (what the server sees us as). A
-  public-looking IPv4 on a local interface is therefore NOT claimed as external at startup:
-  libp2p skips the candidate if we claimed it first, and the other side then fails with "Protocol
-  error" (an empty address list). The Network log shows "The server sees you as ..." and, on a
+- DCUtR only punches towards the candidates each side offers. libp2p skips a candidate we already
+  claimed as external (we claim what the server sees, to publish it on rendezvous), and swaps the
+  router's port for our local one when they differ. So up to 0.5.2 a friend whose router kept the
+  port offered nothing and the other side failed with "Protocol error" (an empty address list); the
+  others offered a wrong port. `offer_for_hole_punching` now hands DCUtR the address the server sees.
+  **Both friends need the fix**: the one who was dialed through the relay sends their list first.
+  Test: `a_relayed_connection_becomes_direct`. The Network log shows "The server sees you as ..." and, on a
   failed punch, "our addresses at the time".
 - Test flags: `--relay-first` (start through the relay) and `--no-hole-punch` (stay on it). On one
   PC, DCUtR works over 127.0.0.1, which checks the protocol but not real NAT traversal.

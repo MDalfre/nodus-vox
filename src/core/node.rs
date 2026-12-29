@@ -15,8 +15,10 @@ use libp2p::{
     multiaddr::Protocol,
     ping, relay, rendezvous, request_response,
     swarm::{
-        ConnectionId, FromSwarm, NetworkBehaviour, SwarmEvent, behaviour::ConnectionEstablished,
-        dial_opts::DialOpts,
+        ConnectionId, FromSwarm, NetworkBehaviour, SwarmEvent,
+        behaviour::ConnectionEstablished,
+        behaviour::NewExternalAddrCandidate,
+        dial_opts::{DialOpts, PeerCondition},
     },
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -113,6 +115,8 @@ struct Worker {
     public_address: Option<Multiaddr>,
     /// Friends the DHT found that we are still trying to reach, to report each only once.
     searching: HashSet<PeerId>,
+    /// Dials in progress to friends the server listed, to have only one at a time for each.
+    server_dials: HashMap<PeerId, ConnectionId>,
     /// Images on their way, to say who did not get theirs.
     images_out: HashMap<request_response::OutboundRequestId, (String, Friend)>,
     store: Store,
@@ -164,6 +168,7 @@ fn build(
         addresses: HashMap::new(),
         public_address: None,
         searching: HashSet::new(),
+        server_dials: HashMap::new(),
         images_out: HashMap::new(),
         store,
         profile,
@@ -907,6 +912,35 @@ impl Worker {
         }
     }
 
+    /// Connects to a friend the server listed, at the addresses they registered.
+    ///
+    /// Not held back by a dial to the addresses we remember (`dial_known_peers`). That one starts
+    /// first on every tick and, when they no longer answer, takes 10 s to fail: waiting for it meant
+    /// never using what the server said, and an empty room until the user changed channels.
+    fn dial_found(&mut self, peer: PeerId, mut addresses: Vec<Multiaddr>) {
+        if self.relay_first {
+            addresses.retain(is_relayed);
+        }
+        // Often listed twice in a row: by several rooms, or by two requests.
+        if addresses.is_empty() || self.server_dials.contains_key(&peer) {
+            return;
+        }
+        // All addresses are tried at once and the first one to answer wins. On a local network
+        // that is normally a direct one.
+        let dial = DialOpts::peer_id(peer)
+            .condition(PeerCondition::Disconnected)
+            .addresses(addresses)
+            .build();
+        let connection = dial.connection_id();
+        if self.swarm.dial(dial).is_ok() {
+            self.server_dials.insert(peer, connection);
+            self.emit(Event::Discovered {
+                peer,
+                via: Discovery::Server,
+            });
+        }
+    }
+
     /// Plan B to find a room without the server: announce ourselves on the DHT and ask the
     /// friends we are connected to who else is there.
     fn search_dht(&mut self) {
@@ -993,6 +1027,21 @@ impl Worker {
             }
             rendezvous.discover(Some(room.namespace.clone()), None, None, server);
         }
+    }
+
+    /// Gives hole punching the address the server sees us at, which is what friends must aim at.
+    ///
+    /// libp2p does it by itself, but wrongly for us. It skips an address we already claimed as ours,
+    /// and we claim this one to publish it on the rendezvous server: with nothing to offer, the
+    /// friend's side ended in "Protocol error". And when the router changed the port, it offers our
+    /// local port instead of the router's.
+    fn offer_for_hole_punching(&mut self, address: &Multiaddr) {
+        self.swarm
+            .behaviour_mut()
+            .dcutr
+            .on_swarm_event(FromSwarm::NewExternalAddrCandidate(
+                NewExternalAddrCandidate { addr: address },
+            ));
     }
 
     /// Asks each server for a relay slot, so that others can reach us through it.
@@ -1103,6 +1152,7 @@ impl Worker {
                 ..
             } => {
                 self.searching.remove(&peer_id);
+                self.server_dials.retain(|_, dial| *dial != connection_id);
                 self.emit(Event::Connected {
                     peer: peer_id,
                     relayed: endpoint.is_relayed(),
@@ -1162,6 +1212,7 @@ impl Worker {
                 connection_id,
                 error,
             } => {
+                self.server_dials.retain(|_, dial| *dial != connection_id);
                 if let Some(index) = self
                     .servers
                     .iter()
@@ -1221,6 +1272,7 @@ impl Worker {
                     });
                 }
                 self.learn_server_name(peer_id, &info.agent_version);
+                self.offer_for_hole_punching(&info.observed_addr);
                 if !self.relay_first && !is_loopback(&info.observed_addr) {
                     self.swarm.add_external_address(info.observed_addr);
                 }
@@ -1341,23 +1393,7 @@ impl Worker {
                     {
                         continue;
                     }
-                    let mut addresses = registration.record.addresses().to_vec();
-                    if self.relay_first {
-                        addresses.retain(is_relayed);
-                    }
-                    if addresses.is_empty() {
-                        continue;
-                    }
-                    // All addresses are tried at once and the first one to answer wins. On a
-                    // local network that is normally a direct one.
-                    let dial = DialOpts::peer_id(peer).addresses(addresses).build();
-                    // Fails if we are already dialing (found through another room).
-                    if self.swarm.dial(dial).is_ok() {
-                        self.emit(Event::Discovered {
-                            peer,
-                            via: Discovery::Server,
-                        });
-                    }
+                    self.dial_found(peer, registration.record.addresses().to_vec());
                 }
             }
             rendezvous::client::Event::RegisterFailed { error, .. } => {
@@ -1404,6 +1440,22 @@ mod tests {
         invite: &Invite,
         friend: Option<Multiaddr>,
     ) -> (Worker, UnboundedReceiver<Event>, std::path::PathBuf) {
+        worker_with(nick, invite, friend, false)
+    }
+
+    fn punching_worker(
+        nick: &str,
+        invite: &Invite,
+    ) -> (Worker, UnboundedReceiver<Event>, std::path::PathBuf) {
+        worker_with(nick, invite, None, true)
+    }
+
+    fn worker_with(
+        nick: &str,
+        invite: &Invite,
+        friend: Option<Multiaddr>,
+        hole_punch: bool,
+    ) -> (Worker, UnboundedReceiver<Event>, std::path::PathBuf) {
         let folder =
             std::env::temp_dir().join(format!("nodusvox-node-{nick}-{}", std::process::id()));
         let store = Store::open(Some(folder.clone())).unwrap();
@@ -1415,7 +1467,7 @@ mod tests {
             friend,
             mdns: false,
             relay_first: false,
-            hole_punch: false,
+            hole_punch,
             port: 0,
             join_all: true,
         };
@@ -1454,6 +1506,126 @@ mod tests {
                 return address;
             }
         }
+    }
+
+    /// Remembered addresses that no longer answer keep a dial busy for 10 s, and it starts again on
+    /// each tick: what the server says must not wait for it.
+    #[tokio::test]
+    async fn stale_remembered_addresses_do_not_hide_what_the_server_found() {
+        let invite = Invite::generate(None).unwrap();
+        let (mut a, _a_events, a_folder) = worker("e", &invite, None);
+        let address = local_address(&mut a).await;
+        let (mut b, _b_events, b_folder) = worker("f", &invite, None);
+        let a_id = *a.swarm.local_peer_id();
+        // A socket that never answers, like a router that drops what it does not expect.
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = silent.local_addr().unwrap().port();
+        b.profile.remember_peer(KnownPeer {
+            id: a_id.to_base58(),
+            addresses: vec![format!("/ip4/127.0.0.1/udp/{port}/quic-v1")],
+            rooms: vec![b.rooms[0].topic.to_string()],
+        });
+
+        b.dial_known_peers();
+        b.dial_found(a_id, vec![address.clone()]);
+        // Listed again (another room): one dial at a time is enough.
+        b.dial_found(a_id, vec![address]);
+        let both = |a: &Worker, b: &Worker| sees_someone(a) && sees_someone(b);
+        // Under the 5 s the silent address takes to fail.
+        let quick = Duration::from_secs(3);
+        let done = run_both(&mut a, &mut b, quick, |_| false, both).await;
+        let links = b.links.len();
+        let _ = std::fs::remove_dir_all(a_folder);
+        let _ = std::fs::remove_dir_all(b_folder);
+        assert!(done, "still waiting for the remembered address");
+        assert_eq!(links, 1);
+    }
+
+    #[derive(NetworkBehaviour)]
+    struct RelayServer {
+        relay: relay::Behaviour,
+        identify: identify::Behaviour,
+    }
+
+    /// Two friends who met through the relay move to a direct connection. Not over 127.0.0.1, which
+    /// is treated apart: it needs a network interface, and passes without testing if there is none.
+    #[tokio::test]
+    async fn a_relayed_connection_becomes_direct() {
+        let mut server = libp2p::SwarmBuilder::with_new_identity()
+            .with_tokio()
+            .with_quic()
+            .with_behaviour(|key| RelayServer {
+                relay: relay::Behaviour::new(key.public().to_peer_id(), Default::default()),
+                identify: identify::Behaviour::new(identify::Config::new(
+                    "/nodusvox/0.1.0".into(),
+                    key.public(),
+                )),
+            })
+            .unwrap()
+            .build();
+        let any = "/ip4/0.0.0.0/udp/0/quic-v1".parse().unwrap();
+        server.listen_on(any).unwrap();
+        let find = async {
+            loop {
+                if let SwarmEvent::NewListenAddr { address, .. } = server.select_next_some().await
+                    && !is_loopback(&address)
+                {
+                    return address;
+                }
+            }
+        };
+        let Ok(address) = tokio::time::timeout(Duration::from_secs(2), find).await else {
+            return;
+        };
+        server.add_external_address(address.clone());
+
+        let invite = Invite::generate(Some(address.clone())).unwrap();
+        let (mut a, _a_events, a_folder) = punching_worker("g", &invite);
+        let (mut b, _b_events, b_folder) = punching_worker("h", &invite);
+        let (a_id, b_id) = (*a.swarm.local_peer_id(), *b.swarm.local_peer_id());
+        a.tick();
+        b.tick();
+
+        let circuit = address
+            .with(Protocol::P2p(*server.local_peer_id()))
+            .with(Protocol::P2pCircuit)
+            .with(Protocol::P2p(a_id));
+        let (mut a_ready, mut b_ready, mut dialed) = (false, false, false);
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        let accepted = |event: &SwarmEvent<ClientBehaviourEvent>| {
+            matches!(
+                event,
+                SwarmEvent::Behaviour(ClientBehaviourEvent::Relay(
+                    relay::client::Event::ReservationReqAccepted { .. }
+                ))
+            )
+        };
+        let done = loop {
+            // Only the relayed address is dialed: a direct connection can only be a hole punch.
+            if a_ready && b_ready && !dialed {
+                b.swarm.dial(circuit.clone()).unwrap();
+                dialed = true;
+            }
+            if a.link_kinds(b_id).0 && b.link_kinds(a_id).0 {
+                break true;
+            }
+            tokio::select! {
+                _ = server.select_next_some() => {}
+                event = a.swarm.select_next_some() => {
+                    a_ready |= accepted(&event);
+                    a.handle_event(event);
+                }
+                event = b.swarm.select_next_some() => {
+                    b_ready |= accepted(&event);
+                    b.handle_event(event);
+                }
+                _ = tokio::time::sleep_until(deadline) => break false,
+            }
+        };
+        let relayed = b.link_kinds(a_id).1;
+        let _ = std::fs::remove_dir_all(a_folder);
+        let _ = std::fs::remove_dir_all(b_folder);
+        assert!(done, "no direct connection (relayed: {relayed})");
     }
 
     /// A friend whose app was closed and opened again comes back while we still hold the old
