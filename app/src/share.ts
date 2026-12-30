@@ -79,6 +79,8 @@ export type ShareState = {
 export const idle: ShareState = { viewers: 0, screens: [] };
 
 const MAX_BITRATE = 4_000_000;
+/** How often friends are told again that we are live. Rare: it may go through the relay, 1 MiB an hour. */
+export const LIVE_AGAIN_MS = 60_000;
 /** Connected for this long and still no picture: ask for the fallback. */
 const NO_PICTURE_MS = 8_000;
 
@@ -201,6 +203,12 @@ export class ScreenShare {
     this.publish();
   }
 
+  /** Tells everyone again that we are live, for who missed it. Those who know ignore it. */
+  announceAgain() {
+    this.outgoing?.audience.forEach((id) => this.announce(id));
+  }
+
+  /** They arrived, or asked what is going on (`ask.ts`). */
   friendJoined(room: string, id: string) {
     if (this.outgoing?.room === room) this.announce(id);
   }

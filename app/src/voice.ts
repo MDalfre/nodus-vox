@@ -290,6 +290,7 @@ export class Voice {
     setTimeout(() => this.mine?.mic.setEnabled(!this.muted), 200);
   }
 
+  /** They arrived, or asked what is going on (`ask.ts`). */
   friendJoined(room: string, id: string) {
     if (this.mine?.room === room) this.greet(id, "v-join");
   }

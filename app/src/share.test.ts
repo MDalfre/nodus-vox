@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
+import { askSignal, isAsk } from "./ask";
 import { deferred, fakeStream } from "./fakes";
 import { idle, ScreenShare } from "./share";
 
@@ -85,4 +86,50 @@ test("a share that replaces the one being watched goes on by itself", async () =
     ["watch", "two"],
     ["watch", "three"],
   ]);
+});
+
+/** Ana shares her screen in "a"; Bruno only gets what she sends while `link.up`. */
+async function anaShares() {
+  const link = { up: true };
+  let seen = idle;
+  const bruno = new ScreenShare(async () => {}, (next) => (seen = next), () => {}, () => {});
+  const ana = new ScreenShare(
+    async (room, _to, data) => void (link.up && (await bruno.receive(room, "ana", "Ana", data))),
+    () => {},
+    () => {},
+    () => {},
+  );
+  getDisplayMedia.mockResolvedValueOnce(fakeStream().media);
+  link.up = false;
+  await ana.start("a", ["bruno"]);
+  link.up = true;
+  return { ana, bruno, screens: () => seen.screens.map(({ id, status }) => [id, status]) };
+}
+
+test("a friend who missed that we are live learns it by asking, or on the next repeat", async () => {
+  const asked = await anaShares();
+  expect(asked.screens()).toEqual([]);
+  asked.ana.friendJoined("a", "bruno"); // what an ask does
+  expect(asked.screens()).toEqual([["ana", "offered"]]);
+
+  const waited = await anaShares();
+  waited.ana.announceAgain();
+  expect(waited.screens()).toEqual([["ana", "offered"]]);
+});
+
+test("hearing again that a friend is live does not disturb who is watching", async () => {
+  const { ana, bruno, screens } = await anaShares();
+  ana.announceAgain();
+  bruno.watch("ana");
+  ana.announceAgain();
+  ana.friendJoined("a", "bruno");
+  expect(screens()).toEqual([["ana", "connecting"]]);
+});
+
+test("an ask is told apart from the other signals", async () => {
+  expect(isAsk(askSignal())).toBe(true);
+  for (const data of ["", "null", '{"kind":"live","share":"x"}']) expect(isAsk(data)).toBe(false);
+  const { share, report } = newShare(); // what an older app does with it
+  await share.receive("a", "ana", "Ana", askSignal());
+  expect(report).not.toHaveBeenCalled();
 });

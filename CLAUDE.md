@@ -77,6 +77,11 @@ people). "Nodus" (knot/node) + "Vox" (voice), in Latin.
 - The core only carries the handshake: `Command::Signal` / `Event::Signal`, encrypted with the room
   key and addressed to one member. Video goes directly between the two, never through the server.
 - Opt-in: the sharer announces `live`, and only friends who click Watch get a connection.
+- What goes on on our side (`live`, `v-join`, `n-info`) is told to a friend when we see them arrive
+  (`FriendJoined`). Not enough alone: a friend who reopens the app quickly, or whose connection drops
+  only on their side, never left in our eyes, so there is no arrival; and the message can be lost. So
+  whoever sees a friend arrive also sends an `ask` (`app/src/ask.ts`; again after 5 s), answered with
+  all of that, and the sharer repeats `live` every 60 s (which also reaches apps up to 0.5.3).
 - While sharing, a small picture of the screen (640×360 WebP, every 20 s, first after 1 s) goes to
   everyone in the channel for their "LIVE" card (`app/src/preview.ts`): `Command::SendPreview`,
   the same direct path as chat images (`core/image.rs`, message kind 4, 256 KiB at most, no

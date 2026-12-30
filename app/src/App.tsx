@@ -5,7 +5,8 @@ import { Chat } from "./Chat";
 import { RoomChoice } from "./RoomForm";
 import { LAST_ROOM_KEY, Saved, Setup } from "./Setup";
 import { silent, Voice } from "./voice";
-import { idle, ScreenShare } from "./share";
+import { ASK_AGAIN_MS, askSignal, isAsk } from "./ask";
+import { idle, LIVE_AGAIN_MS, ScreenShare } from "./share";
 import { Arrivals, play } from "./sounds";
 import { Action, initialState, NodeEvent, reducer } from "./state";
 import { errorToast } from "./errors";
@@ -93,13 +94,23 @@ export default function App() {
   };
 
   useEffect(() => {
+    /** Tells a friend what is going on on our side. */
+    const introduce = (room: string, id: string) => {
+      if (sentNet.current)
+        void sendSignal(room, id, netSignal(sentNet.current)).catch(() => {});
+      screens.friendJoined(room, id);
+      voice.friendJoined(room, id);
+    };
+    const ask = (room: string, id: string) => void sendSignal(room, id, askSignal()).catch(() => {});
     const unlisten = listen<NodeEvent>("node-event", ({ payload }) => {
       if (payload.type === "friendJoined") {
         if (arrivals.joined(payload.room, payload.id, performance.now())) ring.current("friend");
-        if (sentNet.current)
-          void sendSignal(payload.room, payload.id, netSignal(sentNet.current)).catch(() => {});
-        screens.friendJoined(payload.room, payload.id);
-        voice.friendJoined(payload.room, payload.id);
+        const { room, id } = payload;
+        introduce(room, id);
+        ask(room, id);
+        setTimeout(() => {
+          if (rooms.current.some(({ name, online }) => name === room && id in online)) ask(room, id);
+        }, ASK_AGAIN_MS);
       }
       if (payload.type === "friendLeft") {
         arrivals.friendLeft(payload.room, payload.id, performance.now());
@@ -111,6 +122,7 @@ export default function App() {
         voice.roomLeft(payload.room);
       }
       if (payload.type === "signal") {
+        if (isAsk(payload.data)) introduce(payload.room, payload.id);
         void screens.receive(payload.room, payload.id, payload.name, payload.data);
         void voice.receive(payload.room, payload.id, payload.data);
         const theirs = readNetSignal(payload.data);
@@ -189,6 +201,12 @@ export default function App() {
       track,
       (image) => void invoke("send_preview", { room, image }).catch(() => {}),
     );
+  }, [share.sharing, screens]);
+
+  useEffect(() => {
+    if (!share.sharing) return;
+    const timer = setInterval(() => screens.announceAgain(), LIVE_AGAIN_MS);
+    return () => clearInterval(timer);
   }, [share.sharing, screens]);
 
   /**
