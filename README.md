@@ -16,6 +16,7 @@ No accounts. No company in the middle listening. Just you and your friends.
 [![License: MIT](https://img.shields.io/badge/license-MIT-0f1416?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/MDalfre/nodus-vox/releases/latest) ·
+[Website](https://mdalfre.github.io/nodus-vox/) ([português](https://mdalfre.github.io/nodus-vox/pt/)) ·
 [How it works](#how-it-works) ·
 [Privacy](#privacy) ·
 [Roadmap](#roadmap) ·
