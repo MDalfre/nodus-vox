@@ -300,3 +300,11 @@ The app shows itself as **NodusV** (logo in `app/src/logo.svg`, icons made with 
 means updating it too (`src-tauri/src/events.rs`). The window calls the server a **meeting point**
 and offers a list (built-in `Global SP #1`, the user's own, None, "+ Add…"); each is just an IP
 (`core::parse_server`): the PeerId is learned on the first connection.
+
+## Project page
+
+`site/`: plain HTML and CSS, no build step, published by `.github/workflows/pages.yml` to
+https://mdalfre.github.io/nodus-vox/ on each push to `main` that changes it. English at the root,
+Brazilian Portuguese in `site/pt/`: **any change of text goes in both pages**. `site/assets/` is shared;
+the texts of the interactive knot are in the `data-` attributes of each page. The page makes claims
+about privacy and what works without a direct connection: keep them true when the app changes.

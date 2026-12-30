@@ -1,0 +1,104 @@
+/* The logo's own colours, turned around: its teal is the ground, the dark app sits on top. */
+@font-face { font-family: "Space Grotesk"; src: url("space-grotesk.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
+:root {
+  --teal: #2dd4bf;
+  --ink: #06201c;
+  --mist: #e6eeee;
+  --graphite: #242424;
+  --you: #a5b4fc;
+  --edge: clamp(20px, 5vw, 72px);
+  color-scheme: light;
+  font: 400 1.125rem/1.55 "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--mist);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1, h2, h3, p, ol, ul, dl, dd, figure { margin: 0; padding: 0; }
+a { color: inherit; text-underline-offset: 0.2em; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+img { display: block; max-width: 100%; height: auto; }
+.wrap { max-width: 1240px; margin-inline: auto; padding-inline: var(--edge); }
+
+.hero { background: var(--teal); padding-bottom: clamp(120px, 20vw, 280px); }
+.top { display: flex; align-items: center; gap: 28px; padding-block: 22px; }
+.top .name { display: flex; align-items: center; gap: 12px; margin-right: auto; font-size: 1.4rem; font-weight: 700; text-decoration: none; }
+.top a { font-weight: 500; }
+.intro { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 80px); align-items: center; padding-block: clamp(24px, 4vw, 56px); }
+h1 { font-size: clamp(2.7rem, 5.9vw, 5.1rem); font-weight: 700; line-height: 0.98; letter-spacing: -0.04em; text-wrap: balance; }
+.intro .lead { max-width: 34ch; margin-top: 28px; font-size: clamp(1.15rem, 1.6vw, 1.35rem); line-height: 1.45; }
+.download { display: inline-block; margin-top: 34px; padding: 17px 28px; border-radius: 14px; background: var(--ink); color: #fff; font-size: 1.15rem; font-weight: 600; text-decoration: none; }
+.download:hover { background: #0d3a33; }
+.under { margin-top: 14px; font-size: 1rem; }
+
+.knot svg { display: block; width: 100%; max-width: 540px; margin-inline: auto; overflow: visible; }
+.tie { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; animation: tie 0.45s ease-out; }
+@keyframes tie { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.friend circle { fill: var(--mist); stroke: var(--ink); stroke-width: 3; }
+.friend.you circle { fill: var(--you); }
+.friend text { font-size: 21px; font-weight: 700; text-anchor: middle; dominant-baseline: central; fill: var(--ink); }
+.point rect { fill: var(--graphite); }
+.point text { font-size: 17px; font-weight: 500; fill: var(--ink); text-anchor: end; }
+.point line { stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 1 8; stroke-linecap: round; }
+.point { transition: opacity 0.25s; }
+.point.off { opacity: 0.18; }
+.point.off line { opacity: 0; }
+.controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 18px; }
+.controls button { min-height: 44px; padding: 8px 18px; border: 2px solid var(--ink); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 1rem; font-weight: 600; cursor: pointer; }
+.controls button:hover:not(:disabled) { background: var(--ink); color: #fff; }
+.controls button:disabled { opacity: 0.4; cursor: default; }
+.says { min-height: 3.1em; max-width: 40ch; margin: 14px auto 0; text-align: center; text-wrap: balance; }
+
+/* The app overlaps the edge between the two grounds. */
+.shot { margin-top: calc(-1 * clamp(110px, 18vw, 250px)); }
+.shot img { width: 100%; border-radius: clamp(8px, 1.2vw, 16px); box-shadow: 0 30px 70px -20px rgb(6 32 28 / 0.55); }
+
+.part { padding-block: clamp(72px, 10vw, 136px) 0; }
+h2 { max-width: 18ch; font-size: clamp(2rem, 4vw, 3.3rem); font-weight: 700; line-height: 1.05; letter-spacing: -0.03em; text-wrap: balance; }
+h3 { font-size: 1.35rem; font-weight: 700; line-height: 1.25; }
+.does { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(28px, 4vw, 64px); margin-top: 48px; }
+.does p { margin-top: 10px; }
+
+.start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: clamp(32px, 6vw, 96px); align-items: center; }
+.start ol { margin-top: 40px; list-style: none; counter-reset: step; }
+/* The steps are tied together like the knot. */
+.start li { position: relative; counter-increment: step; padding: 0 0 34px 64px; }
+.start li::before { content: counter(step); position: absolute; left: 0; top: -4px; z-index: 1; width: 40px; height: 40px; border-radius: 50%; background: var(--teal); font-weight: 700; line-height: 40px; text-align: center; }
+.start li:not(:last-child)::after { content: ""; position: absolute; left: 18px; top: 20px; bottom: -4px; width: 4px; background: var(--teal); }
+.start li p { margin-top: 4px; }
+.start img { border-radius: 14px; }
+
+.sees { width: 100%; margin-top: 44px; border-collapse: collapse; text-align: left; }
+.sees th, .sees td { padding: 16px 20px 16px 0; border-bottom: 1px solid rgb(6 32 28 / 0.22); vertical-align: top; }
+.sees thead :is(td, th) { border-bottom: 3px solid var(--ink); }
+.sees th { font-weight: 700; }
+.sees .hidden { color: #4a625e; }
+.after { max-width: 66ch; margin-top: 28px; }
+
+.asks { max-width: 820px; margin-top: 36px; }
+.asks details { border-bottom: 1px solid rgb(6 32 28 / 0.22); }
+.asks summary { padding: 20px 0; font-size: 1.2rem; font-weight: 600; cursor: pointer; }
+.asks details p { max-width: 66ch; padding: 0 0 24px; }
+
+.end { margin-top: clamp(80px, 11vw, 150px); background: var(--graphite); color: var(--mist); }
+.end :focus-visible { outline-color: var(--teal); }
+.end .wrap { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 32px; padding-block: clamp(56px, 7vw, 96px); }
+.end .download { margin-top: 28px; background: var(--teal); color: var(--ink); }
+.end .download:hover { background: #5fe3d2; }
+.end ul { display: flex; flex-wrap: wrap; gap: 10px 28px; list-style: none; }
+
+@media (max-width: 860px) {
+  .intro, .start, .does { grid-template-columns: minmax(0, 1fr); }
+  .top { gap: 18px; }
+}
+@media (max-width: 640px) {
+  /* One block per row: the column names move into each cell. */
+  .sees thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sees tr { display: block; padding-block: 16px; border-bottom: 1px solid rgb(6 32 28 / 0.22); }
+  .sees th, .sees td { display: block; padding: 2px 0; border: 0; }
+  .sees td::before { content: attr(data-who) ": "; font-weight: 600; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tie { animation: none; }
+  .point { transition: none; }
+}

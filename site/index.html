@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NodusV: voice and screen sharing straight between friends</title>
+<meta name="description" content="A free Windows app for voice, screen sharing and chat in small groups of friends. Computers connect directly, with no accounts.">
+<script>
+// Portuguese speakers go to their page, unless they picked English before.
+try {
+  const picked = localStorage.getItem("nodusv.lang");
+  if (picked ? picked === "pt-BR" : /^pt/i.test(navigator.language)) location.replace("pt/");
+} catch {
+  // Storage is blocked: stay here, the link at the top still works.
+}
+</script>
+<link rel="canonical" href="https://mdalfre.github.io/nodus-vox/">
+<link rel="alternate" hreflang="en" href="https://mdalfre.github.io/nodus-vox/">
+<link rel="alternate" hreflang="pt-BR" href="https://mdalfre.github.io/nodus-vox/pt/">
+<link rel="alternate" hreflang="x-default" href="https://mdalfre.github.io/nodus-vox/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NodusV: voice and screen sharing straight between friends">
+<meta property="og:description" content="A free Windows app for voice, screen sharing and chat in small groups of friends. Computers connect directly, with no accounts.">
+<meta property="og:url" content="https://mdalfre.github.io/nodus-vox/">
+<meta property="og:image" content="https://mdalfre.github.io/nodus-vox/assets/chat.webp">
+<meta name="theme-color" content="#2dd4bf">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="preload" href="assets/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <nav class="top" aria-label="Main">
+      <a class="name" href="./"><img src="assets/logo.svg" alt="" width="40" height="40">NodusV</a>
+      <a href="pt/" data-lang="pt-BR" hreflang="pt-BR" lang="pt-BR">Português</a>
+      <a href="https://github.com/MDalfre/nodus-vox">GitHub</a>
+    </nav>
+    <div class="intro">
+      <div>
+        <h1>Your voice goes straight to your friends.</h1>
+        <p class="lead">Voice, screen sharing and chat for groups of up to 10. Your computers connect to each other, and nobody signs up for anything.</p>
+        <a class="download" href="https://github.com/MDalfre/nodus-vox/releases/latest">Download for Windows</a>
+        <p class="under">Free and open source.</p>
+      </div>
+      <div class="knot" hidden data-you="You" data-point="Meeting point" data-one="{people} people, {ties} direct connection." data-many="{people} people, {ties} direct connections." data-off="The meeting point is gone and the call goes on:" data-turn-off="Turn off the meeting point" data-turn-on="Turn it back on">
+        <svg viewBox="0 0 520 490" role="img" aria-label="A group of friends, each connected directly to all the others"></svg>
+        <div class="controls">
+          <button type="button" class="add">Add a friend</button>
+          <button type="button" class="remove">Remove one</button>
+          <button type="button" class="toggle"></button>
+        </div>
+        <p class="says" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <figure class="shot wrap">
+    <img src="assets/chat.webp" width="1600" height="989" alt="A NodusV channel: four friends online, two of them in voice, one sharing the screen, and a picture in the chat">
+  </figure>
+
+  <section class="part wrap">
+    <h2>A place for your group to meet</h2>
+    <div class="does">
+      <div><h3>Talk</h3><p>Join voice and stay as long as you like. Echo and keyboard noise are filtered out, and each friend has their own volume.</p></div>
+      <div><h3>Show your screen</h3><p>720p at 30 frames per second, with sound. Friends see a small preview and choose whether to watch.</p></div>
+      <div><h3>Send messages and pictures</h3><p>Paste or drop a picture into the chat. Its location data is removed before it leaves your computer.</p></div>
+    </div>
+  </section>
+
+  <section class="part wrap start">
+    <div>
+      <h2>From download to first call</h2>
+      <ol>
+        <li><h3>Install NodusV</h3><p>Download the file ending in <b>setup.exe</b> and run it. Later versions install from inside the app.</p></li>
+        <li><h3>Create a channel</h3><p>Pick a nickname and a name for the channel. There is no e-mail or password.</p></li>
+        <li><h3>Send the invite</h3><p>Copy the channel’s code and send it to your friends. They paste it once, and the channel stays in their list.</p></li>
+      </ol>
+    </div>
+    <img src="assets/first-screen.webp" width="1100" height="740" loading="lazy" alt="The first screen of NodusV: a nickname field and the Enter button">
+  </section>
+
+  <section class="part wrap">
+    <h2>Who can see what</h2>
+    <table class="sees">
+      <thead><tr><td></td><th scope="col">Your friends</th><th scope="col">The meeting point</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Voice and screen</th><td data-who="Your friends">Yes</td><td data-who="The meeting point" class="hidden">No, they never pass through it</td></tr>
+        <tr><th scope="row">Messages</th><td data-who="Your friends">Yes</td><td data-who="The meeting point">Only encrypted, when it has to pass them along</td></tr>
+        <tr><th scope="row">Pictures</th><td data-who="Your friends">Yes</td><td data-who="The meeting point" class="hidden">No, they never pass through it</td></tr>
+        <tr><th scope="row">Nicknames and channel names</th><td data-who="Your friends">Yes</td><td data-who="The meeting point" class="hidden">No</td></tr>
+        <tr><th scope="row">Your IP address</th><td data-who="Your friends">Yes, to connect to you</td><td data-who="The meeting point">Yes, to introduce you</td></tr>
+      </tbody>
+    </table>
+    <p class="after">The meeting point is a small server that helps friends find each other. You can use ours, run your own, or go without one on a local network. To learn its own public address, your computer also asks a Cloudflare server, which sees your IP address. Anyone with a channel’s invite can enter it, so send it only to people you want there.</p>
+  </section>
+
+  <section class="part wrap">
+    <h2>Before you install</h2>
+    <div class="asks">
+      <details><summary>Why does Windows warn me about the app?</summary><p>The installer is not signed yet, so Windows says the publisher is unknown. Click “More info”, then “Run anyway”. The source code is public if you want to check it first.</p></details>
+      <details><summary>What if two of us cannot connect directly?</summary><p>Some routers and mobile networks block direct connections. Messages between those two then go through the meeting point, encrypted, but voice, screen and pictures will not work between them. If both of you turn on IPv6, voice and screen usually work.</p></details>
+      <details><summary>Does it run on Mac, Linux or a phone?</summary><p>Not today. NodusV is a Windows app.</p></details>
+      <details><summary>Are messages kept?</summary><p>Only while the app is open. Closing it clears the chat on your computer.</p></details>
+    </div>
+  </section>
+</main>
+
+<footer class="end">
+  <div class="wrap">
+    <div>
+      <h2>Get the group together</h2>
+      <a class="download" href="https://github.com/MDalfre/nodus-vox/releases/latest">Download for Windows</a>
+    </div>
+    <ul>
+      <li><a href="https://github.com/MDalfre/nodus-vox">Source code</a></li>
+      <li><a href="https://github.com/MDalfre/nodus-vox-server">Run your own meeting point</a></li>
+      <li><a href="https://github.com/MDalfre/nodus-vox/issues">Report a problem</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>
